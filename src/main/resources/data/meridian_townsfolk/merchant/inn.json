@@ -1,0 +1,73 @@
+{
+  "leaning": "neutral",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "inn"
+  },
+  "daily": 6,
+  "till": 128,
+  "skin": "meridian_townsfolk:town_innkeeper",
+  "calm": "hands_behind",
+  "wares": [
+    {
+      "stack": {
+        "id": "meridian_food:coarse_tea"
+      },
+      "price": 2,
+      "count": 12
+    },
+    {
+      "stack": {
+        "id": "meridian_food:turbid_wine"
+      },
+      "price": 6,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:congee"
+      },
+      "price": 4,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:yangchun_noodles"
+      },
+      "price": 8,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:wonton"
+      },
+      "price": 9,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:baozi"
+      },
+      "price": 6,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:pickles"
+      },
+      "price": 1,
+      "count": 12
+    },
+    {
+      "tag": "meridian_townsfolk:wares/teaware/celadon_teacup",
+      "price": 6,
+      "count": 4
+    },
+    {
+      "tag": "meridian_townsfolk:wares/teaware/wine_bowl",
+      "price": 5,
+      "count": 4
+    }
+  ],
+  "buys": []
+}

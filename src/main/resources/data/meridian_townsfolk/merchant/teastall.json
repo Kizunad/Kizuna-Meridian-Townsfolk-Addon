@@ -1,0 +1,87 @@
+{
+  "leaning": "upright",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "teastall"
+  },
+  "daily": 6,
+  "till": 48,
+  "skin": "meridian_townsfolk:town_teastall",
+  "calm": "sleeves",
+  "wares": [
+    {
+      "stack": {
+        "id": "meridian_food:coarse_tea"
+      },
+      "price": 2,
+      "count": 12
+    },
+    {
+      "stack": {
+        "id": "meridian_food:green_tea"
+      },
+      "price": 5,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:ginger_tea"
+      },
+      "price": 4,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:mantou"
+      },
+      "price": 3,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:shaobing"
+      },
+      "price": 4,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:fried_beans"
+      },
+      "price": 2,
+      "count": 12
+    },
+    {
+      "stack": {
+        "id": "meridian_food:tanghulu"
+      },
+      "price": 3,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:rice_cake"
+      },
+      "price": 4,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:tea_egg"
+      },
+      "price": 3,
+      "count": 8
+    },
+    {
+      "tag": "meridian_townsfolk:wares/teaware/celadon_teacup",
+      "price": 6,
+      "count": 4
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_townsfolk:buys/fruit",
+      "price": 1
+    }
+  ]
+}

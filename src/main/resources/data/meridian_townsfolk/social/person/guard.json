@@ -1,0 +1,8 @@
+{
+  "leaning": "neutral",
+  "temper": "bold",
+  "acts": [
+    "ask_way"
+  ],
+  "lines": "social.meridian_townsfolk.guard"
+}

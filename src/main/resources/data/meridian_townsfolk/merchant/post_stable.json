@@ -1,0 +1,68 @@
+{
+  "leaning": "neutral",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "post_stable"
+  },
+  "daily": 6,
+  "till": 128,
+  "skin": "meridian_townsfolk:town_postmaster",
+  "calm": "arms_folded",
+  "wares": [
+    {
+      "stack": {
+        "id": "minecraft:saddle"
+      },
+      "price": 220,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:hay_block"
+      },
+      "price": 12,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "minecraft:wheat"
+      },
+      "price": 2,
+      "count": 16
+    },
+    {
+      "stack": {
+        "id": "minecraft:golden_carrot"
+      },
+      "price": 30,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "minecraft:leather_horse_armor"
+      },
+      "price": 180,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:map"
+      },
+      "price": 25,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "minecraft:sugar"
+      },
+      "price": 3,
+      "count": 8
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_townsfolk:buys/fodder",
+      "price": 1
+    }
+  ]
+}

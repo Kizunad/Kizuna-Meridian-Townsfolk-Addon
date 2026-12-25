@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_townsfolk_clienttest",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "dev.kizuna.meridian.townsfolk.client.TownFilm"
+    ]
+  },
+  "depends": {
+    "meridian_townsfolk": "*"
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "leaning": "neutral",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "smithy"
+  },
+  "daily": 8,
+  "till": 192,
+  "skin": "meridian_townsfolk:town_smith",
+  "calm": "arms_folded",
+  "wares": [
+    {
+      "tag": "meridian_merchants:wares/weapons/plain",
+      "price": 40
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/common",
+      "price": 160
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/fine",
+      "price": 600
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/superior",
+      "price": 1800
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/manuals",
+      "price": 800
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/forged_light",
+      "price": 700
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/forged",
+      "price": 900
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:mian_jia_kui"
+      },
+      "price": 100,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:mian_jia_shen"
+      },
+      "price": 260,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:mian_jia_bi"
+      },
+      "price": 140,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:mian_jia_tui"
+      },
+      "price": 200,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:suo_zi_dou_mou"
+      },
+      "price": 150,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "bs3d_gear:suo_zi_shan"
+      },
+      "price": 400,
+      "count": 1
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_merchants:buys/scrap_iron",
+      "price": 2
+    },
+    {
+      "tag": "meridian_merchants:buys/old_weapons",
+      "price": 12
+    }
+  ]
+}

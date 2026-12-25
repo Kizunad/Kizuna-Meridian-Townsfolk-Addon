@@ -1,0 +1,88 @@
+package dev.kizuna.meridian.townsfolk.rules;
+
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import org.junit.Test;
+
+/** 九家铺子的货单：按编号用到的别仓物品都写了硬依赖，本仓的标签都在，掌柜的背囊摆得下。 */
+public class ShopWaresTest {
+    private static final List<String> SHOPS = List.of("apothecary", "bookshop", "general", "inn", "pawnshop",
+            "post_stable", "smithy", "tavern", "teastall");
+    /** 物品编号的命名空间归哪个模组；原版不用写依赖。 */
+    private static final Map<String, String> OWNER = Map.of("meridian_food", "meridian_food",
+            "meridian_medical", "meridian_medical", "bs3d_gear", "bs3d_gear", "bs3d", "backpack_storage_3d");
+    private static final Pattern STACK = Pattern.compile("\"id\"\\s*:\\s*\"([a-z0-9_]+):([a-z0-9_/]+)\"");
+    private static final Pattern OWN_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_townsfolk:([a-z0-9_/]+)\"");
+    private static final Pattern BAG_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_merchants:wares/bags/");
+    private static final Pattern DAILY = Pattern.compile("\"daily\"\\s*:\\s*(\\d+)");
+    private static final Pattern TILL = Pattern.compile("\"till\"\\s*:\\s*(\\d+)");
+    /** 掌柜背囊的格数（生物背囊两排九格）和一叠铜钱的枚数。 */
+    private static final int BAG_SLOTS = 18;
+    private static final int CASH_STACK = 64;
+
+    private static String read(String path) throws IOException {
+        try (InputStream in = ShopWaresTest.class.getResourceAsStream(path)) {
+            assertNotNull("仓里没有 " + path, in);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static int number(Pattern pattern, String text, String what) {
+        var matcher = pattern.matcher(text);
+        assertTrue("没写 " + what, matcher.find());
+        return Integer.parseInt(matcher.group(1));
+    }
+
+    @Test
+    public void everyForeignItemComesFromADeclaredDependency() throws IOException {
+        String mod = read("/fabric.mod.json");
+        for (String shop : SHOPS) {
+            String text = read("/data/meridian_townsfolk/merchant/" + shop + ".json");
+            var matcher = STACK.matcher(text);
+            while (matcher.find()) {
+                String space = matcher.group(1);
+                if (space.equals("minecraft")) {
+                    continue;
+                }
+                String owner = OWNER.get(space);
+                assertNotNull(shop + " 卖的 " + matcher.group() + " 不知道归哪个模组", owner);
+                assertTrue(shop + " 用到 " + owner + " 的物品，fabric.mod.json 里没写这条硬依赖",
+                        mod.contains("\"" + owner + "\""));
+            }
+            if (BAG_TAG.matcher(text).find()) {
+                assertTrue(shop + " 卖背包，fabric.mod.json 里没写背包仓的硬依赖",
+                        mod.contains("\"backpack_storage_3d\""));
+            }
+        }
+    }
+
+    @Test
+    public void everyOwnTagIsShipped() throws IOException {
+        for (String shop : SHOPS) {
+            var matcher = OWN_TAG.matcher(read("/data/meridian_townsfolk/merchant/" + shop + ".json"));
+            while (matcher.find()) {
+                read("/data/meridian_townsfolk/tags/item/" + matcher.group(1) + ".json");
+            }
+        }
+    }
+
+    @Test
+    public void theDaysGoodsAndTheTillFitTheKeepersBag() throws IOException {
+        for (String shop : SHOPS) {
+            String text = read("/data/meridian_townsfolk/merchant/" + shop + ".json");
+            int daily = number(DAILY, text, shop + " 的每日样数");
+            int till = number(TILL, text, shop + " 的钱匣");
+            int used = daily + (till + CASH_STACK - 1) / CASH_STACK;
+            // 留两格给客人卖进来的东西，不然头一笔就说放不下。
+            assertTrue(shop + " 的货和钱要占 " + used + " 格，背囊只有 " + BAG_SLOTS + " 格",
+                    used <= BAG_SLOTS - 2);
+        }
+    }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_townsfolk_gametest",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-gametest": [
+      "dev.kizuna.meridian.townsfolk.FolkGameTest"
+    ]
+  },
+  "depends": {
+    "meridian_townsfolk": "*"
+  }
+}

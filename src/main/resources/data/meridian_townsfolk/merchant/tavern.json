@@ -1,0 +1,85 @@
+{
+  "leaning": "neutral",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "tavern"
+  },
+  "daily": 7,
+  "till": 96,
+  "skin": "meridian_townsfolk:town_vintner",
+  "calm": "akimbo",
+  "wares": [
+    {
+      "stack": {
+        "id": "meridian_food:turbid_wine"
+      },
+      "price": 6,
+      "count": 12
+    },
+    {
+      "stack": {
+        "id": "meridian_food:yellow_wine"
+      },
+      "price": 10,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:strong_liquor"
+      },
+      "price": 14,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:braised_beef"
+      },
+      "price": 12,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "meridian_food:roast_chicken"
+      },
+      "price": 20,
+      "count": 3
+    },
+    {
+      "stack": {
+        "id": "meridian_food:dried_tofu"
+      },
+      "price": 4,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:fried_beans"
+      },
+      "price": 2,
+      "count": 12
+    },
+    {
+      "stack": {
+        "id": "meridian_food:pickles"
+      },
+      "price": 1,
+      "count": 12
+    },
+    {
+      "tag": "meridian_townsfolk:wares/teaware/wine_bowl",
+      "price": 5,
+      "count": 6
+    },
+    {
+      "tag": "meridian_townsfolk:wares/teaware/wine_ewer",
+      "price": 30,
+      "count": 2
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_townsfolk:buys/game",
+      "price": 3
+    }
+  ]
+}

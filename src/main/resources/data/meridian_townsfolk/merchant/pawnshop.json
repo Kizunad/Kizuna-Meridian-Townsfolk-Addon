@@ -1,0 +1,79 @@
+{
+  "leaning": "crooked",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "pawnshop"
+  },
+  "daily": 5,
+  "till": 640,
+  "skin": "meridian_townsfolk:town_pawnbroker",
+  "calm": "hands_behind",
+  "wares": [
+    {
+      "tag": "meridian_merchants:wares/weapons/plain",
+      "price": 45
+    },
+    {
+      "tag": "meridian_merchants:wares/weapons/common",
+      "price": 180
+    },
+    {
+      "tag": "meridian_merchants:wares/books/readable",
+      "price": 140
+    },
+    {
+      "stack": {
+        "id": "minecraft:spyglass"
+      },
+      "price": 260,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:clock"
+      },
+      "price": 320,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:compass"
+      },
+      "price": 150,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:name_tag"
+      },
+      "price": 200,
+      "count": 1
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_merchants:buys/old_weapons",
+      "price": 10
+    },
+    {
+      "tag": "meridian_merchants:buys/old_books",
+      "price": 4
+    },
+    {
+      "tag": "meridian_merchants:buys/scrap_iron",
+      "price": 2
+    },
+    {
+      "tag": "meridian_townsfolk:buys/gold",
+      "price": 24
+    },
+    {
+      "tag": "meridian_townsfolk:buys/gems",
+      "price": 60
+    },
+    {
+      "tag": "meridian_townsfolk:buys/trinkets",
+      "price": 3
+    }
+  ]
+}

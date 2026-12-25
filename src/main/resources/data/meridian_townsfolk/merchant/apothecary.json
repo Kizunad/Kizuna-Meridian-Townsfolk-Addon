@@ -1,0 +1,65 @@
+{
+  "leaning": "upright",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "apothecary"
+  },
+  "daily": 7,
+  "till": 256,
+  "skin": "meridian_townsfolk:town_apothecary",
+  "calm": "hands_behind",
+  "wares": [
+    {
+      "brew": "bitter_yellow",
+      "quality": "common",
+      "use": "drink",
+      "price": 60,
+      "count": 3
+    },
+    {
+      "brew": "bitter_yellow",
+      "quality": "common",
+      "use": "anoint",
+      "price": 60,
+      "count": 2
+    },
+    {
+      "brew": "qi_gather",
+      "quality": "common",
+      "use": "drink",
+      "price": 90,
+      "count": 2
+    },
+    {
+      "tag": "meridian_merchants:wares/apothecary/dressings",
+      "price": 25,
+      "count": 4
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_merchants:buys/herbs",
+      "price": 3
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/donkey_hoof",
+      "price": 4
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/viper_gall",
+      "price": 25
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/bear_paw",
+      "price": 60
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/bear_gall",
+      "price": 120
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/tiger_bone",
+      "price": 140
+    }
+  ]
+}

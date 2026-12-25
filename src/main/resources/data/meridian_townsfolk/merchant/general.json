@@ -1,0 +1,181 @@
+{
+  "leaning": "neutral",
+  "post": {
+    "settlement": "meridian_town:town",
+    "house": "general"
+  },
+  "daily": 11,
+  "till": 256,
+  "skin": "meridian_townsfolk:town_grocer",
+  "calm": "belt",
+  "wares": [
+    {
+      "stack": {
+        "id": "minecraft:torch"
+      },
+      "price": 2,
+      "count": 16
+    },
+    {
+      "stack": {
+        "id": "minecraft:candle"
+      },
+      "price": 6,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "minecraft:paper"
+      },
+      "price": 3,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "minecraft:string"
+      },
+      "price": 3,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "minecraft:lead"
+      },
+      "price": 20,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "minecraft:bucket"
+      },
+      "price": 45,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "minecraft:shears"
+      },
+      "price": 30,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "minecraft:flint_and_steel"
+      },
+      "price": 25,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "meridian_medical:cloth_strip"
+      },
+      "price": 6,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "minecraft:glass_bottle"
+      },
+      "price": 4,
+      "count": 6
+    },
+    {
+      "stack": {
+        "id": "minecraft:bowl"
+      },
+      "price": 2,
+      "count": 4
+    },
+    {
+      "stack": {
+        "id": "minecraft:lantern"
+      },
+      "price": 35,
+      "count": 2
+    },
+    {
+      "stack": {
+        "id": "minecraft:fishing_rod"
+      },
+      "price": 28,
+      "count": 1
+    },
+    {
+      "stack": {
+        "id": "meridian_food:cured_meat"
+      },
+      "price": 9,
+      "count": 4
+    },
+    {
+      "stack": {
+        "id": "meridian_food:pickles"
+      },
+      "price": 1,
+      "count": 8
+    },
+    {
+      "stack": {
+        "id": "meridian_food:fried_beans"
+      },
+      "price": 2,
+      "count": 8
+    },
+    {
+      "tag": "meridian_merchants:wares/bags/plain",
+      "price": 30,
+      "pick": 2
+    },
+    {
+      "tag": "meridian_merchants:wares/bags/common",
+      "price": 90,
+      "pick": 1
+    }
+  ],
+  "buys": [
+    {
+      "tag": "meridian_townsfolk:buys/household",
+      "price": 1
+    },
+    {
+      "tag": "meridian_townsfolk:buys/hides",
+      "price": 3
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/torn_wolf_pelt",
+      "price": 8
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/horse_hide",
+      "price": 12
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/donkey_hide",
+      "price": 14
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/viper_skin",
+      "price": 16
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/dhole_pelt",
+      "price": 20
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/wolf_pelt",
+      "price": 30
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/leopard_pelt",
+      "price": 90
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/bear_pelt",
+      "price": 110
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/tiger_pelt",
+      "price": 160
+    }
+  ]
+}

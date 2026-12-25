@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "meridian_townsfolk",
+  "version": "${version}",
+  "name": "经脉 - 镇上人家",
+  "contact": {
+    "homepage": "https://github.com/Kizunad/Kizuna-Meridian-Townsfolk-Addon",
+    "sources": "https://github.com/Kizunad/Kizuna-Meridian-Townsfolk-Addon",
+    "issues": "https://github.com/Kizunad/Kizuna-Meridian-Townsfolk-Addon/issues"
+  },
+  "description": "People for the market town: guards at the gates, escorts in their yard, households, shop hands and passers-by who keep their own hours.\n江湖小镇里的人：镇门守卫、镖局镖师、各户人家、铺子里站柜的和街上的行人，各有各的作息。",
+  "authors": [
+    "Kizunad"
+  ],
+  "icon": "assets/meridian_townsfolk/icon.png",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "environment": "*",
+  "depends": {
+    "java": ">=25",
+    "minecraft": "26.2",
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "meridian_town": "*",
+    "meridian_wild_houses": "*",
+    "meridian_story": "*",
+    "meridian_social": "*",
+    "meridian_merchants": "*",
+    "meridian_food": "*",
+    "meridian_medical": "*",
+    "meridian_humanoid_host": "*",
+    "kizuna_players_animation_mobs": "*",
+    "bs3d_gear": "*",
+    "backpack_storage_3d": "*"
+  },
+  "entrypoints": {
+    "main": [
+      "dev.kizuna.meridian.townsfolk.TownsfolkMod"
+    ]
+  }
+}

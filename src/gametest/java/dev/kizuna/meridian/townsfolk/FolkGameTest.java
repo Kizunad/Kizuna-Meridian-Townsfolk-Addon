@@ -1,0 +1,335 @@
+package dev.kizuna.meridian.townsfolk;
+
+import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
+import dev.kizuna.meridian.merchants.MerchantKind;
+import dev.kizuna.meridian.merchants.MerchantKinds;
+import dev.kizuna.meridian.social.Social;
+import dev.kizuna.meridian.town.world.TownStructure;
+import dev.kizuna.meridian.townsfolk.rules.Daybook;
+import dev.kizuna.meridian.townsfolk.rules.Folk;
+import dev.kizuna.meridian.townsfolk.rules.FolkRules;
+import dev.kizuna.meridian.townsfolk.rules.Role;
+import dev.kizuna.meridian.townsfolk.rules.Station.Stance;
+import dev.kizuna.meridian.townsfolk.world.Bodies;
+import dev.kizuna.meridian.townsfolk.world.Outfits;
+import dev.kizuna.meridian.townsfolk.world.TownRolls;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+
+/** 镇民在场上的样子：谁在哪、白天夜里、上限、收回、挨打、死了补人、搭话。每条用一块场地当一座小镇。 */
+public final class FolkGameTest {
+    private static final int TIMEOUT = 600;
+    private static final int NOON = 6000;
+    private static final int MIDNIGHT = 18000;
+    /** 「这段时间里不该有人来」「到齐以后不该再换人」看多久。等人到齐不用它：全服排着落，几条测试一起跑时先后说不准。 */
+    private static final int SETTLED = 60;
+
+    private static boolean near(Mob mob, BlockPos feet) {
+        return mob.position().distanceToSqr(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5) < 1.5 * 1.5;
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void guardsKeepTheGateDayAndNight(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("archway", 4, 1, "guard", 2, 2, "guard", 6, 2);
+        plot.open(3, MIDNIGHT, 4, 6);
+        test.startSequence().thenWaitUntil(() -> {
+            List<Mob> guards = plot.settled(Role.GUARD, 2);
+            for (Mob guard : guards) {
+                var seen = Bodies.sighting(guard).orElseThrow();
+                test.assertTrue(seen.at().isPresent() && seen.at().get().chore().equals("post"), "守卫夜里没在岗：" + seen);
+                test.assertTrue(near(guard, plot.at(2, 2)) || near(guard, plot.at(6, 2)), "守卫不在牌坊下的岗上：" + guard.position());
+                test.assertTrue(!guard.getItemBySlot(EquipmentSlot.MAINHAND).isEmpty(), "守卫手里没有兵器");
+                test.assertTrue(HumanoidReactions.profileOf(guard).orElseThrow().guard(), "守卫该是看场子的人");
+                test.assertTrue(guard.entityTags().contains(Bodies.TAG), "镇民身体没带标签");
+            }
+            test.assertTrue(near(guards.get(0), plot.at(2, 2)) != near(guards.get(1), plot.at(2, 2)), "两名守卫站到了同一个岗上");
+        }).thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void aResidentIsUpByDayAndInHisOwnBedAtNight(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        BlockPos bed = plot.bed(6, 5);
+        plot.house("home_small", 3, 1, "bed", 6, 5, "work", 1, 5);
+        plot.open(3, NOON, 4, 3);
+        test.startSequence()
+                .thenWaitUntil(() -> {
+                    List<Mob> residents = plot.settled(Role.RESIDENT, 1);
+                    test.assertTrue(plot.present().size() == 1, "一张床的小屋该住一口人：" + plot.state());
+                    test.assertTrue(!residents.getFirst().isSleeping(), "大白天不该睡着");
+                })
+                .thenExecute(() -> plot.pin(3, MIDNIGHT))
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    test.assertTrue(resident.isSleeping(), "入夜了还没睡下：" + Bodies.sighting(resident).orElseThrow());
+                    test.assertTrue(resident.getSleepingPos().orElseThrow().distManhattan(bed) <= 1, "没睡在自己那张床上");
+                })
+                .thenExecute(() -> plot.pin(4, NOON))
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    var seen = Bodies.sighting(resident).orElseThrow();
+                    test.assertTrue(!resident.isSleeping() && seen.at().isPresent() && seen.at().get().stance() != Stance.SLEEP,
+                            "天亮了还没起来做事：" + seen);
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void neverMoreBodiesThanTheCap(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.CROWDED)
+                .house("archway", 4, 1, "guard", 1, 1, "guard", 6, 1)
+                .house("escort", 4, 1, "stage", 2, 5, "walk", 5, 5, "walk", 6, 6, "bed", 1, 6, "bed", 2, 6)
+                .house("ancestral", 4, 1, "altar", 3, 3, "walk", 5, 3);
+        plot.open(3, NOON, 4, 4);
+        Set<UUID> ever = new HashSet<>();
+        int[] ticks = {0};
+        test.onEachTick(() -> {
+            ticks[0]++;
+            plot.present().forEach(mob -> ever.add(mob.getUUID()));
+            test.assertTrue(plot.present().size() <= 2, "超过上限：在场 " + plot.present().size());
+        });
+        test.startSequence()
+                .thenWaitUntil(() -> test.assertTrue(plot.present().size() == 2, "名册上有六个人，上限两个：" + plot.state()))
+                // 到齐以后再看上一阵：不该有人被换下去、换上来。
+                .thenIdle(SETTLED * 2)
+                .thenExecute(() -> {
+                    test.assertTrue(plot.present().size() == 2, "到齐以后人数变了：" + plot.state());
+                    test.assertTrue(ever.size() == 2, "在场的人不该来回换：先后出现过 " + ever.size() + " 个");
+                    plot.close();
+                });
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void bodiesGoBackToTheRollWhenThePlayerLeaves(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("archway", 4, 1, "guard", 2, 2, "guard", 6, 2);
+        plot.open(3, NOON, 4, 6);
+        Mob[] first = new Mob[1];
+        test.startSequence()
+                .thenWaitUntil(() -> first[0] = plot.settled(Role.GUARD, 2).getFirst())
+                .thenExecute(plot::leave)
+                .thenWaitUntil(() -> test.assertTrue(plot.present().isEmpty(), "玩家走了，身体还留着"))
+                .thenExecute(() -> {
+                    test.assertTrue(Bodies.sighting(first[0]).isEmpty(), "收回的身体不该还认作镇民");
+                    plot.come(4, 6);
+                })
+                .thenWaitUntil(() -> test.assertTrue(plot.present(Role.GUARD).size() == 2, "玩家回来，守卫没再到岗：" + plot.state()))
+                .thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void aStruckCivilianRunsAndAStruckGuardFights(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND)
+                .house("archway", 4, 1, "guard", 1, 1)
+                .house("ancestral", 4, 1, "altar", 6, 6);
+        plot.open(3, NOON, 4, 4);
+        test.startSequence()
+                // 两个人都站定了再动手：后面要看的是「挨了打就不照日程站着了」。
+                .thenWaitUntil(() -> {
+                    plot.settled(Role.GUARD, 1);
+                    plot.settled(Role.ELDER, 1);
+                })
+                .thenExecute(() -> {
+                    Mob guard = plot.one(Role.GUARD);
+                    Mob elder = plot.one(Role.ELDER);
+                    test.assertTrue(HumanoidReactions.profileOf(elder).orElseThrow().kind() == HumanoidReactions.Kind.FLEE, "平民该是逃的");
+                    test.assertTrue(HumanoidReactions.profileOf(guard).orElseThrow().kind() == HumanoidReactions.Kind.FIGHT, "守卫该是还手的");
+                    var blow = test.getLevel().damageSources().playerAttack(plot.player());
+                    elder.hurtServer(test.getLevel(), blow, 1F);
+                    guard.hurtServer(test.getLevel(), blow, 1F);
+                })
+                .thenWaitUntil(() -> {
+                    Mob guard = plot.one(Role.GUARD);
+                    Mob elder = plot.one(Role.ELDER);
+                    test.assertTrue(HumanoidReactions.busy(elder), "平民挨了打没反应");
+                    test.assertTrue(Bodies.sighting(elder).orElseThrow().at().isEmpty(), "挨了打还照日程站着");
+                    test.assertTrue(HumanoidReactions.busy(guard), "守卫挨了打没反应");
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void aSlainPersonLeavesHisPlaceEmptyUntilSomeoneNewComes(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("ancestral", 4, 1, "altar", 6, 6);
+        String town = plot.open(10, NOON, 4, 4);
+        UUID[] old = new UUID[1];
+        String[] how = new String[1];
+        test.startSequence()
+                .thenWaitUntil(() -> plot.settled(Role.ELDER, 1))
+                .thenExecute(() -> {
+                    Mob elder = plot.one(Role.ELDER);
+                    old[0] = elder.getUUID();
+                    var blow = test.getLevel().damageSources().playerAttack(plot.player());
+                    elder.hurtServer(test.getLevel(), blow, 1000F);
+                    how[0] = "一下打死的";
+                    if (elder.isAlive()) {
+                        // 一下重手打在哪、折成多重的伤归伤势那边算，不一定致命；这里要看的是「人死了以后」，没死就直接让他死。
+                        how[0] = "1000 点没打死（还剩 " + elder.getHealth() + "），直接让他死的";
+                        elder.setHealth(0F);
+                        elder.die(blow);
+                    }
+                    test.assertTrue(!elder.isAlive(), "没死成");
+                })
+                .thenExecuteAfter(SETTLED, () -> {
+                    test.assertTrue(plot.present().isEmpty(), "人死了，当天不该有人顶上（" + how[0] + "）：" + plot.state());
+                    var vacancy = TownRolls.get(test.getLevel()).vacancy(town, 0);
+                    test.assertTrue(vacancy.generation() == 1 && vacancy.until() == 10 + FolkRules.VACANT_DAYS, "空位没记对：" + vacancy);
+                    plot.pin(10 + FolkRules.VACANT_DAYS - 1, NOON);
+                })
+                .thenExecuteAfter(SETTLED, () -> {
+                    test.assertTrue(plot.present().isEmpty(), "还没到日子就来了新人：" + plot.state());
+                    plot.pin(10 + FolkRules.VACANT_DAYS, NOON);
+                })
+                .thenWaitUntil(() -> {
+                    test.assertTrue(!plot.one(Role.ELDER).getUUID().equals(old[0]), "新来的该是另一个人");
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void townsfolkCanBeSpokenToAndStayWhileTalking(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        plot.bed(6, 5);
+        plot.house("home_small", 3, 1, "bed", 6, 5, "work", 1, 5);
+        plot.open(3, NOON, 4, 3);
+        Mob[] who = new Mob[1];
+        test.startSequence()
+                .thenWaitUntil(() -> plot.settled(Role.RESIDENT, 1))
+                .thenExecute(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    who[0] = resident;
+                    test.assertTrue(Social.person(resident).orElseThrow().id()
+                            .equals(Identifier.fromNamespaceAndPath(TownsfolkMod.MOD_ID, "resident")), "搭话窗没认出他是镇民");
+                    plot.player().snapTo(resident.getX() + 1.5, resident.getY(), resident.getZ(), 90, 0);
+                    test.assertTrue(Social.approach(plot.player(), resident), "右键镇民没接成搭话");
+                    test.assertTrue(Social.talk(resident).isPresent(), "没谈起来");
+                    // 谈着的时候入夜了：他不该撇下人回去睡。
+                    plot.pin(3, MIDNIGHT);
+                })
+                .thenExecuteAfter(SETTLED, () -> {
+                    test.assertTrue(Social.talk(who[0]).isPresent(), "谈着谈着散了");
+                    test.assertTrue(!who[0].isSleeping(), "谈着的时候回去睡了");
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void sittingIsOnTheStoolAndStandingUpClearsTheSeat(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        test.setBlock(6, 1, 6, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
+        plot.house("ancestral", 4, 1, "altar", 2, 5, "seat", 6, 6);
+        // 看祠人夜里坐着守夜。
+        plot.open(3, MIDNIGHT, 4, 3);
+        Mob[] who = new Mob[1];
+        test.startSequence()
+                .thenWaitUntil(() -> {
+                    Mob elder = plot.one(Role.ELDER);
+                    who[0] = elder;
+                    test.assertTrue(elder.isPassenger(), "没坐下：" + Bodies.sighting(elder).orElseThrow());
+                    test.assertTrue(elder.getVehicle().blockPosition().distManhattan(plot.at(6, 6)) <= 1, "没坐在那张凳子上");
+                })
+                .thenExecute(() -> {
+                    // 白天他也会回这张凳子上歇着（按人、按时辰轮），那样不必起身。挑一个他最想去别处的时辰。
+                    Folk folk = Bodies.sighting(who[0]).orElseThrow().folk();
+                    int tick = NOON;
+                    while (Bodies.wish(plot.town(), folk, 4, tick).orElseThrow().stance() == Stance.SIT) {
+                        tick += Daybook.SPELL;
+                        test.assertTrue(!Daybook.night(tick), "白天没有一个时辰不坐着");
+                    }
+                    plot.pin(4, tick);
+                })
+                .thenWaitUntil(() -> {
+                    test.assertTrue(!who[0].isPassenger(), "天亮了还坐着：" + plot.state());
+                    test.assertTrue(test.getLevel().getEntities(who[0], test.getBounds().inflate(2),
+                            entity -> entity.entityTags().contains("meridian_townsfolk.seat")).isEmpty(), "起身以后座没收走");
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest
+    public void nineShopsAreRegisteredForTheTownWithGoodsToShow(GameTestHelper test) {
+        for (String shop : List.of("smithy", "apothecary", "bookshop", "general", "tavern", "teastall", "pawnshop", "inn", "post_stable")) {
+            MerchantKind kind = MerchantKinds.get(Identifier.fromNamespaceAndPath(TownsfolkMod.MOD_ID, shop)).orElse(null);
+            test.assertTrue(kind != null, shop + " 的掌柜没登记上");
+            test.assertTrue(kind.settlement().equals(TownStructure.KIND) && kind.house().equals(shop), shop + " 的掌柜没坐在镇里这间屋");
+            long goods = kind.wares().stream().mapToLong(ware -> ware.source().stacks().size()).sum();
+            test.assertTrue(goods >= kind.daily() || goods >= 3, shop + " 的货单摆不出几样：" + goods);
+        }
+        test.succeed();
+    }
+
+    /** 铁匠铺架上有棉甲和锁子甲，杂货铺有粗货、寻常两档背包：做出来的东西得有地方买。 */
+    @GameTest
+    public void theSmithySellsArmourAndTheGeneralStoreSellsBags(GameTestHelper test) {
+        Set<String> smithy = wareIds("smithy", 0);
+        for (String armour : List.of("bs3d_gear:mian_jia_kui", "bs3d_gear:mian_jia_shen", "bs3d_gear:mian_jia_bi",
+                "bs3d_gear:mian_jia_tui", "bs3d_gear:suo_zi_dou_mou", "bs3d_gear:suo_zi_shan")) {
+            test.assertTrue(smithy.contains(armour), "铁匠铺的货单上没有 " + armour + "：" + smithy);
+        }
+        long coarse = wareIds("general", 30).stream().filter(id -> id.startsWith("bs3d:")).count();
+        long common = wareIds("general", 90).stream().filter(id -> id.startsWith("bs3d:")).count();
+        test.assertTrue(coarse >= 3 && common >= 3, "杂货铺的背包没摆上：粗货 " + coarse + " 样、寻常 " + common + " 样");
+        test.succeed();
+    }
+
+    /** 一家铺子货单上的物品；price 大于零时只看这个价的。 */
+    private static Set<String> wareIds(String shop, int price) {
+        MerchantKind kind = MerchantKinds.get(Identifier.fromNamespaceAndPath(TownsfolkMod.MOD_ID, shop)).orElseThrow();
+        Set<String> ids = new HashSet<>();
+        for (var ware : kind.wares()) {
+            if (price > 0 && ware.price() != price) {
+                continue;
+            }
+            for (var stack : ware.source().stacks()) {
+                ids.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+            }
+        }
+        return ids;
+    }
+
+    @GameTest(maxTicks = TIMEOUT)
+    public void aKeeperTakesTheCounterOfHisShopInTown(GameTestHelper test) {
+        // 柜台四面砌墙加顶：谁也看不见，掌柜当场就位，不必从远处走来。
+        for (int x = 4; x <= 6; x++) {
+            for (int z = 4; z <= 6; z++) {
+                boolean rim = x != 5 || z != 5;
+                if (rim) {
+                    test.setBlock(x, 1, z, Blocks.STONE);
+                    test.setBlock(x, 2, z, Blocks.STONE);
+                }
+                test.setBlock(x, 3, z, Blocks.STONE);
+            }
+        }
+        Plot plot = new Plot(test, TownStructure.KIND).house("smithy", 1, 1, "counter", 5, 5);
+        plot.open(3, NOON, 1, 2);
+        String tag = "meridian_merchants.kind=" + TownsfolkMod.MOD_ID + ":smithy";
+        test.startSequence()
+                .thenWaitUntil(() -> {
+                    List<Mob> keepers = test.getLevel().getEntitiesOfClass(Mob.class, test.getBounds(),
+                            mob -> mob.entityTags().contains("meridian_merchants.keeper"));
+                    test.assertTrue(keepers.size() == 1, "铁匠铺掌柜没入座");
+                    test.assertTrue(keepers.getFirst().entityTags().contains(tag), "坐进来的不是镇上铁匠铺的掌柜");
+                    test.assertTrue(near(keepers.getFirst(), plot.at(5, 5)), "掌柜没站在柜台后头");
+                    keepers.getFirst().discard();
+                })
+                .thenExecute(plot::close);
+    }
+
+    @GameTest
+    public void reactionProfilesAreRegistered(GameTestHelper test) {
+        test.assertTrue(HumanoidReactions.profile(Outfits.CIVILIAN).isPresent() && HumanoidReactions.profile(Outfits.FIGHTER).isPresent()
+                && HumanoidReactions.profile(Outfits.GUARD).isPresent(), "三种挨打反应没登记全");
+        test.succeed();
+    }
+}
