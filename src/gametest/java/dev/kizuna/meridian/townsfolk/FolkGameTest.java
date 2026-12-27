@@ -6,6 +6,8 @@ import dev.kizuna.meridian.merchants.MerchantKind;
 import dev.kizuna.meridian.merchants.MerchantKinds;
 import dev.kizuna.meridian.merchants.api.TravellingStalls;
 import dev.kizuna.meridian.social.Social;
+import dev.kizuna.meridian.story.server.MerchantStanding;
+import dev.kizuna.meridian.story.server.WuxiaRules;
 import dev.kizuna.meridian.town.world.TownStructure;
 import dev.kizuna.meridian.townsfolk.rules.Daybook;
 import dev.kizuna.meridian.townsfolk.rules.Folk;
@@ -17,6 +19,7 @@ import dev.kizuna.meridian.townsfolk.world.Outfits;
 import dev.kizuna.meridian.townsfolk.world.TownRolls;
 import java.util.HashSet;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -31,12 +34,14 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 
 /** 镇民在场上的样子：谁在哪、白天夜里、上限、收回、挨打、死了补人、搭话。每条用一块场地当一座小镇。 */
 public final class FolkGameTest {
     private static final int TIMEOUT = 600;
+    private static final int STRINGS_IN_A_BOW = 3;
     private static final int NOON = 6000;
     private static final int MIDNIGHT = 18000;
     /** 「这段时间里不该有人来」「到齐以后不该再换人」看多久。等人到齐不用它：全服排着落，几条测试一起跑时先后说不准。 */
@@ -258,12 +263,18 @@ public final class FolkGameTest {
                 .thenExecute(() -> {
                     // 白天他也会回这张凳子上歇着（按人、按时辰轮），那样不必起身。挑一个他最想去别处的时辰。
                     Folk folk = Bodies.sighting(who[0]).orElseThrow().folk();
+                    // 他的习惯随场地坐标变，场地每趟都不在一处；一个下午六个时辰全坐着的有六十四分之一，所以多翻几天。
+                    long day = 4;
                     int tick = NOON;
-                    while (Bodies.wish(plot.town(), folk, 4, tick).orElseThrow().stance() == Stance.SIT) {
+                    while (Bodies.wish(plot.town(), folk, day, tick).orElseThrow().stance() == Stance.SIT) {
                         tick += Daybook.SPELL;
-                        test.assertTrue(!Daybook.night(tick), "白天没有一个时辰不坐着");
+                        if (Daybook.night(tick)) {
+                            day++;
+                            tick = NOON;
+                            test.assertTrue(day < 12, "八天里没有一个下午的时辰不坐着");
+                        }
                     }
-                    plot.pin(4, tick);
+                    plot.pin(day, tick);
                 })
                 .thenWaitUntil(() -> {
                     test.assertTrue(!who[0].isPassenger(), "天亮了还坐着：" + plot.state());
@@ -386,6 +397,51 @@ public final class FolkGameTest {
         test.succeed();
     }
 
+    /** 在杂货铺买线做弓、卖回铁匠铺一定亏：最受待见、线还讲下了价，也赚不到。木石的不收。 */
+    @GameTest
+    public void aBowMadeOfBoughtStringSellsAtALoss(GameTestHelper test) {
+        var smith = MerchantKinds.get(Identifier.parse("meridian_townsfolk:smithy")).orElseThrow();
+        var general = MerchantKinds.get(Identifier.parse("meridian_townsfolk:general")).orElseThrow();
+        long string = general.wares().stream().filter(ware -> ware.source().stacks().stream().anyMatch(stack -> stack.is(Items.STRING)))
+                .findFirst().orElseThrow().price();
+        long bow = smith.buys().stream().filter(want -> new ItemStack(Items.BOW).is(want.tag())).findFirst().orElseThrow().price();
+        test.assertTrue(bow * 10 <= string * STRINGS_IN_A_BOW * 6, "弓收 " + bow + " 文，高过三根线的六成");
+        long cheapest = Long.MAX_VALUE;
+        long dearest = 0;
+        for (int morality = WuxiaRules.MORALITY_MIN; morality <= WuxiaRules.MORALITY_MAX; morality++) {
+            var liked = new MerchantStanding.Reputation(morality, OptionalInt.of(MerchantStanding.GOSSIP_LIMIT), OptionalInt.empty());
+            var seller = MerchantStanding.judge(general.leaning(), liked);
+            var buyer = MerchantStanding.judge(smith.leaning(), liked);
+            if (seller.serves()) {
+                long ask = seller.ask(string);
+                cheapest = Math.min(cheapest, Math.max(1, Math.min(ask - 1, ask * 9 / 10)));
+            }
+            if (buyer.serves()) {
+                dearest = Math.max(dearest, buyer.bid(bow));
+            }
+        }
+        test.assertTrue(dearest < cheapest * STRINGS_IN_A_BOW,
+                "三根线最便宜 " + cheapest * STRINGS_IN_A_BOW + " 文，弓最高卖 " + dearest + " 文");
+        for (var crude : List.of(Items.WOODEN_SWORD, Items.STONE_SWORD, Items.STONE_AXE)) {
+            var want = smith.buys().stream().filter(entry -> new ItemStack(crude).is(entry.tag())).findFirst().orElseThrow();
+            test.assertTrue(want.daily() == 0, crude + " 铁匠铺还收");
+            var pawnshop = MerchantKinds.get(Identifier.parse("meridian_townsfolk:pawnshop")).orElseThrow();
+            test.assertTrue(pawnshop.buys().stream().noneMatch(entry -> new ItemStack(crude).is(entry.tag())), crude + " 当铺还收");
+        }
+        test.succeed();
+    }
+
+    /** 茶摊、酒肆、客栈讲价不用卖货铺子的话。 */
+    @GameTest
+    public void foodAndLodgingHaveTheirOwnPatter(GameTestHelper test) {
+        java.util.Map.of("teastall", MerchantKind.Patter.FARE, "tavern", MerchantKind.Patter.FARE, "inn", MerchantKind.Patter.LODGING,
+                "general", MerchantKind.Patter.GOODS).forEach((shop, patter) -> {
+            var kind = MerchantKinds.get(Identifier.fromNamespaceAndPath(TownsfolkMod.MOD_ID, shop)).orElseThrow();
+            test.assertTrue(kind.patter() == patter, shop + " 用的是 " + kind.patter());
+        });
+        test.succeed();
+    }
+
     /** 镇上的铺子本钱厚：开张的钱匣收得起上品；磨损过的照样折价，几句话中英都有。 */
     @GameTest
     public void theTownSmithCanPayForTheBestAndMarksDownWear(GameTestHelper test) throws java.io.IOException {
@@ -396,7 +452,8 @@ public final class FolkGameTest {
         for (String lang : List.of("zh_cn", "en_us")) {
             try (var in = TownsfolkMod.class.getResourceAsStream("/assets/meridian_townsfolk/lang/" + lang + ".json")) {
                 var words = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                test.assertTrue(words.contains(kind.key() + "beyond") && words.contains(kind.key() + "worn.plain"),
+                test.assertTrue(words.contains(kind.key() + "beyond") && words.contains(kind.key() + "refuse")
+                        && words.contains(kind.key() + "enough") && words.contains(kind.key() + "worn.plain"),
                         lang + " 缺收旧货的话");
                 for (var entry : rules.groups()) {
                     test.assertTrue(words.contains(kind.key() + "worn." + entry.group()), lang + " 缺 " + entry.group());

@@ -8,6 +8,7 @@
   "till": 48,
   "skin": "meridian_townsfolk:town_teastall",
   "calm": "sleeves",
+  "patter": "fare",
   "wares": [
     {
       "stack": {

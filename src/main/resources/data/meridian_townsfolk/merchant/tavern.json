@@ -8,6 +8,7 @@
   "till": 96,
   "skin": "meridian_townsfolk:town_vintner",
   "calm": "akimbo",
+  "patter": "fare",
   "wares": [
     {
       "stack": {

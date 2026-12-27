@@ -113,6 +113,8 @@
   "merchant.meridian_townsfolk.smithy.nothing": "「你身上没有我要收的旧铁和旧兵器。」",
   "merchant.meridian_townsfolk.smithy.poor": "「对不住，今天的现钱都换了炭，收不了了。」",
   "merchant.meridian_townsfolk.smithy.beyond": "「东西是真好，可陈记压不起这么多本钱。你留着，往后去了更大的地方再出手。」",
+  "merchant.meridian_townsfolk.smithy.refuse": "「木头石头的家伙，陈记不缺。你自己留着防身。」",
+  "merchant.meridian_townsfolk.smithy.enough": "「这样的今天够了。炉子就这么大，明天再拿来。」",
   "merchant.meridian_townsfolk.smithy.worn.edged": "「豁口不少，得扣掉开锋的工钱。」",
   "merchant.meridian_townsfolk.smithy.worn.blunt": "「锤头松了，要重新装柄，少给些。」",
   "merchant.meridian_townsfolk.smithy.worn.bow": "「弦快磨断了，换弦的钱从里头出。」",

@@ -8,6 +8,7 @@
   "till": 128,
   "skin": "meridian_townsfolk:town_innkeeper",
   "calm": "hands_behind",
+  "patter": "lodging",
   "wares": [
     {
       "stack": {

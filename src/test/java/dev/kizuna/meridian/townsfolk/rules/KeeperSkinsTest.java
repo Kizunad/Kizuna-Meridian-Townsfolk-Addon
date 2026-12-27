@@ -54,8 +54,9 @@ public class KeeperSkinsTest {
             int count = 0;
             int extra = 0;
             while (matcher.find()) {
-                // 收旧货折价、收不起贵货的话只有部分铺子有，不算进每家必备的那些句。
-                if (matcher.group(1).endsWith(".beyond") || matcher.group(1).contains(".worn.")) {
+                // 收旧货折价、收不起贵货、不收和收够了的话只有部分铺子有，不算进每家必备的那些句。
+                String key = matcher.group(1);
+                if (key.endsWith(".beyond") || key.contains(".worn.") || key.endsWith(".refuse") || key.endsWith(".enough")) {
                     extra++;
                 } else {
                     count++;
@@ -63,7 +64,7 @@ public class KeeperSkinsTest {
                 assertTrue(lang + " 里这句和别处一样：" + matcher.group(1), said.add(matcher.group(2)));
             }
             assertEquals(lang + " 里掌柜的话条数", SHOPS.size() * 27, count);
-            assertEquals(lang + " 里折价和指路的话条数", 6, extra);
+            assertEquals(lang + " 里折价、指路和不收的话条数", 8, extra);
         }
     }
 }
