@@ -69,7 +69,8 @@ dependencies {
     // 假玩家登录用工作区共用的内存连接。
     gametestImplementation files(kizunaWorkspace.artifact('technique', 'fabric', false).path
             .replace('.jar', '-test-fixtures.jar'))
-    gametestCompileOnly files(kizunaWorkspace.artifact('technique', 'fabric', false))
+    gametestCompileOnly files(kizunaWorkspace.artifact('technique', 'fabric', false),
+            kizunaWorkspace.artifact('mob-inventory', 'fabric', false))
 }
 
 loom {

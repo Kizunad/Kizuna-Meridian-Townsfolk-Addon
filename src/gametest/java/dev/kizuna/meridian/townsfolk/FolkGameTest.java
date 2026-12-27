@@ -1,8 +1,10 @@
 package dev.kizuna.meridian.townsfolk;
 
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
+import dev.kizuna.meridian.inventory.MobInventories;
 import dev.kizuna.meridian.merchants.MerchantKind;
 import dev.kizuna.meridian.merchants.MerchantKinds;
+import dev.kizuna.meridian.merchants.api.TravellingStalls;
 import dev.kizuna.meridian.social.Social;
 import dev.kizuna.meridian.town.world.TownStructure;
 import dev.kizuna.meridian.townsfolk.rules.Daybook;
@@ -21,10 +23,14 @@ import net.fabricmc.fabric.api.gametest.v1.GameTest;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
 
@@ -37,6 +43,9 @@ public final class FolkGameTest {
     private static final int SETTLED = 60;
     /** 玩家连着下重手最多几下：落点由伤势那边随机挑，落在手脚上的一下再重也不致命。 */
     private static final int BLOWS = 20;
+
+    private static final Set<String> GOOD_TIERS = Set.of("fine", "forged_light", "forged", "superior");
+    private static final int RACKS = 40;
 
     private static boolean near(Mob mob, BlockPos feet) {
         return mob.position().distanceToSqr(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5) < 1.5 * 1.5;
@@ -338,5 +347,67 @@ public final class FolkGameTest {
         test.assertTrue(HumanoidReactions.profile(Outfits.CIVILIAN).isPresent() && HumanoidReactions.profile(Outfits.FIGHTER).isPresent()
                 && HumanoidReactions.profile(Outfits.GUARD).isPresent(), "三种挨打反应没登记全");
         test.succeed();
+    }
+
+    /** 陈记铁匠铺每天摆的货：木石兵器至多两样，铁器以上至少五样，好兵器至少一样。一人一个编号，摆的货各不相同。 */
+    @GameTest
+    public void theTownSmithsRackIsMostlyIron(GameTestHelper test) {
+        var player = test.makeMockServerPlayerInLevel();
+        try {
+            for (int shop = 0; shop < RACKS; shop++) {
+                var smith = test.spawnWithNoFreeWill(EntityTypes.VILLAGER, 2, 1, 2);
+                TravellingStalls.greet(player, smith, Identifier.parse("meridian_townsfolk:smithy"));
+                var rack = MobInventories.open(smith).snapshot();
+                long plain = onTier(rack, "plain");
+                long good = GOOD_TIERS.stream().mapToLong(tier -> onTier(rack, tier)).sum();
+                long iron = good + onTier(rack, "common");
+                test.assertTrue(plain <= 2 && iron >= 5 && good >= 1,
+                        "这家摆了木石 " + plain + " 样，铁器以上 " + iron + " 样，好兵器 " + good + " 样");
+                TravellingStalls.close(player, smith);
+                smith.discard();
+            }
+        } finally {
+            test.getLevel().getServer().getPlayerList().remove(player);
+        }
+        test.succeed();
+    }
+
+    /** 陈记铁匠铺收回自家卖的各档兵器，都给卖价的四分之一。 */
+    @GameTest
+    public void theTownSmithBuysBackAtAQuarter(GameTestHelper test) {
+        var kind = MerchantKinds.get(Identifier.parse("meridian_townsfolk:smithy")).orElseThrow();
+        var tiered = kind.wares().stream().filter(ware -> !ware.tier().isEmpty()).toList();
+        test.assertTrue(!tiered.isEmpty(), "货单没分档");
+        for (var ware : tiered) {
+            var tag = ((MerchantKind.Tagged) ware.source()).tag();
+            test.assertTrue(kind.buys().stream().filter(want -> want.tag().equals(tag)).findFirst()
+                    .filter(want -> want.price() == ware.price() / 4).isPresent(), ware.tier() + " 档的收价不是卖价的四分之一");
+        }
+        test.succeed();
+    }
+
+    /** 镇上的铺子本钱厚：开张的钱匣收得起上品；磨损过的照样折价，几句话中英都有。 */
+    @GameTest
+    public void theTownSmithCanPayForTheBestAndMarksDownWear(GameTestHelper test) throws java.io.IOException {
+        var kind = MerchantKinds.get(Identifier.parse("meridian_townsfolk:smithy")).orElseThrow();
+        int dearest = kind.buys().stream().mapToInt(MerchantKind.Want::price).max().orElseThrow();
+        test.assertTrue(kind.till() >= dearest, "钱匣 " + kind.till() + " 文，收不起 " + dearest + " 文的上品");
+        var rules = kind.secondhand().orElseThrow();
+        for (String lang : List.of("zh_cn", "en_us")) {
+            try (var in = TownsfolkMod.class.getResourceAsStream("/assets/meridian_townsfolk/lang/" + lang + ".json")) {
+                var words = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                test.assertTrue(words.contains(kind.key() + "beyond") && words.contains(kind.key() + "worn.plain"),
+                        lang + " 缺收旧货的话");
+                for (var entry : rules.groups()) {
+                    test.assertTrue(words.contains(kind.key() + "worn." + entry.group()), lang + " 缺 " + entry.group());
+                }
+            }
+        }
+        test.succeed();
+    }
+
+    private static long onTier(List<ItemStack> rack, String tier) {
+        var tag = TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("meridian_merchants", "wares/weapons/" + tier));
+        return rack.stream().filter(stack -> stack.is(tag)).count();
     }
 }
