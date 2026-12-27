@@ -35,6 +35,8 @@ public final class FolkGameTest {
     private static final int MIDNIGHT = 18000;
     /** 「这段时间里不该有人来」「到齐以后不该再换人」看多久。等人到齐不用它：全服排着落，几条测试一起跑时先后说不准。 */
     private static final int SETTLED = 60;
+    /** 玩家连着下重手最多几下：落点由伤势那边随机挑，落在手脚上的一下再重也不致命。 */
+    private static final int BLOWS = 20;
 
     private static boolean near(Mob mob, BlockPos feet) {
         return mob.position().distanceToSqr(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5) < 1.5 * 1.5;
@@ -159,6 +161,18 @@ public final class FolkGameTest {
                 .thenExecute(plot::close);
     }
 
+    /** 玩家连着下重手，回报打到第几下人死了；到头没死回报 BLOWS。每下之间清掉无敌帧。 */
+    private static int strikeDown(GameTestHelper test, Mob mob, Plot plot) {
+        var blow = test.getLevel().damageSources().playerAttack(plot.player());
+        int blows = 0;
+        while (mob.isAlive() && blows < BLOWS) {
+            mob.invulnerableTime = 0;
+            mob.hurtServer(test.getLevel(), blow, 1000F);
+            blows++;
+        }
+        return blows;
+    }
+
     @GameTest(maxTicks = TIMEOUT)
     public void aSlainPersonLeavesHisPlaceEmptyUntilSomeoneNewComes(GameTestHelper test) {
         Plot plot = new Plot(test, Plot.KIND).house("ancestral", 4, 1, "altar", 6, 6);
@@ -170,16 +184,9 @@ public final class FolkGameTest {
                 .thenExecute(() -> {
                     Mob elder = plot.one(Role.ELDER);
                     old[0] = elder.getUUID();
-                    var blow = test.getLevel().damageSources().playerAttack(plot.player());
-                    elder.hurtServer(test.getLevel(), blow, 1000F);
-                    how[0] = "一下打死的";
-                    if (elder.isAlive()) {
-                        // 一下重手打在哪、折成多重的伤归伤势那边算，不一定致命；这里要看的是「人死了以后」，没死就直接让他死。
-                        how[0] = "1000 点没打死（还剩 " + elder.getHealth() + "），直接让他死的";
-                        elder.setHealth(0F);
-                        elder.die(blow);
-                    }
-                    test.assertTrue(!elder.isAlive(), "没死成");
+                    // 血量是从身体投回来的，setHealth(0) 不作数；要他死只能真打死。
+                    how[0] = "玩家 " + strikeDown(test, elder, plot) + " 下打死的";
+                    test.assertTrue(!elder.isAlive(), "玩家连下 " + BLOWS + " 下重手没打死，还剩 " + elder.getHealth());
                 })
                 .thenExecuteAfter(SETTLED, () -> {
                     test.assertTrue(plot.present().isEmpty(), "人死了，当天不该有人顶上（" + how[0] + "）：" + plot.state());

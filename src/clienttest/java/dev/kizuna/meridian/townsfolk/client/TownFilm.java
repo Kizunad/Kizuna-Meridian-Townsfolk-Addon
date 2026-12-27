@@ -169,7 +169,8 @@ public final class TownFilm implements FabricClientGameTest {
         CompletableFuture<Optional<TownSites.Choice>> chosen = host.computeOnServer(server -> {
             ServerLevel level = server.overworld();
             var source = level.getChunkSource();
-            return CompletableFuture.supplyAsync(() -> TownSites.choose(level.getSeed(), source.getGenerator(), level, source.randomState()));
+            return CompletableFuture.supplyAsync(() -> TownSites.choose(level.getSeed(), source.getGenerator(), level,
+                    source.randomState(), level.registryAccess()));
         });
         for (int i = 0; i < PLACE_TIMEOUT && !chosen.isDone(); i += 20) {
             context.waitTicks(20);
