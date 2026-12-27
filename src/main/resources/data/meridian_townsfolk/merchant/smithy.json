@@ -113,5 +113,12 @@
       {"tag": "meridian_merchants:remark/blunt", "group": "blunt"},
       {"tag": "meridian_merchants:remark/edged", "group": "edged"}
     ]
+  },
+  "smith": {
+    "whet_price": 30,
+    "restore": 40,
+    "whet_ticks": 200,
+    "reforge_price": 120,
+    "reforge_ticks": 400
   }
 }

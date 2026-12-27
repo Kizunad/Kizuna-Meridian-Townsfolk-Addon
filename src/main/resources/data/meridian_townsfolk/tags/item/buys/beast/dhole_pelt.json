@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_wild_beasts:dhole_pelt",
-      "required": false
-    }
+    "meridian_wild_beasts:dhole_pelt"
   ]
 }

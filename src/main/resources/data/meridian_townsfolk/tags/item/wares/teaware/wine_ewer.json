@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_food:wine_ewer",
-      "required": false
-    }
+    "meridian_food:wine_ewer"
   ]
 }

@@ -4,5 +4,5 @@
   "acts": [
     "ask_way"
   ],
-  "lines": "social.meridian_social.villager"
+  "lines": "social.meridian_townsfolk.idler"
 }

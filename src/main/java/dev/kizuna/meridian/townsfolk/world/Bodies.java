@@ -55,7 +55,7 @@ public final class Bodies {
      * @param far    在外头的身体离所有玩家这么远就收回；屋里的同样是八分之三
      * @param cap    同时在场的上限
      * @param staged 讲不讲登场：讲的不在玩家眼前凭空出现（没人看见的当场就位，看得见的从远处走来）
-     * @param graded 等不等整地：等的要到野外房屋把这座聚落的整地、清树做完才放人
+     * @param graded 这种聚落有没有整地、清树的活（野外房屋做）：有的，整片没做完时按人看他落脚那一带的区块载齐了才放
      */
     public record Tuning(int margin, int near, int far, int cap, boolean staged, boolean graded) {
         public static final Tuning TOWN = new Tuning(FolkRules.MARGIN, FolkRules.NEAR, FolkRules.FAR, FolkRules.CAP,
@@ -67,6 +67,8 @@ public final class Bodies {
     static final String WHO = "meridian_townsfolk.who=";
     /** 江湖往来留人的标签：谈着、告辞手势没做完都带着。 */
     private static final String HELD = "meridian_social.held";
+    /** 江湖往来记「谁打过他」的标签开头；镇民收回时抄进名册，见 {@link TownRolls#keep}。 */
+    static final String GRUDGE = "meridian_social.struck=";
     private static final Logger LOG = LoggerFactory.getLogger("meridian_townsfolk");
 
     private static final Map<Identifier, Tuning> WATCHED = new HashMap<>();
@@ -162,6 +164,23 @@ public final class Bodies {
         }
     }
 
+    /**
+     * 测试用：像退服重进那样丢掉这座镇的在场记录，身体和座原样留在世界里，当成没人认的，下一刻走孤儿清理。
+     * 玩家还在镇边的话，随后照名册重新落。
+     */
+    public static void strand(String town) {
+        Stage stage = STAGES.remove(town);
+        if (stage == null) {
+            return;
+        }
+        for (Body body : List.copyOf(stage.bodies.values())) {
+            forget(stage, body);
+            HumanoidTravels.release(body.id);
+            Seats.strand(body.mob).ifPresent(ORPHANS::add);
+            ORPHANS.add(body.mob);
+        }
+    }
+
     static boolean known(UUID id) {
         return BY_ID.containsKey(id);
     }
@@ -248,7 +267,7 @@ public final class Bodies {
     private static void work(MinecraftServer server) {
         for (Entity orphan : ORPHANS) {
             if (!orphan.isRemoved() && !BY_ID.containsKey(orphan.getUUID()) && !Seats.known(orphan)) {
-                orphan.discard();
+                reclaim(orphan);
             }
         }
         ORPHANS.clear();
@@ -257,8 +276,12 @@ public final class Bodies {
             for (ServerLevel level : server.getAllLevels()) {
                 survey(level);
             }
-            for (Stage stage : List.copyOf(STAGES.values())) {
-                for (Body body : List.copyOf(stage.bodies.values())) {
+        }
+        // 每人每秒动一回，各人落在这一秒里不同的刻上：入夜回床、走不通重试，都不至于十来个人同一刻一起找路。
+        int beat = now % 20;
+        for (Stage stage : List.copyOf(STAGES.values())) {
+            for (Body body : List.copyOf(stage.bodies.values())) {
+                if (Math.floorMod(body.folk.index(), 20) == beat) {
                     drive(stage, body, now);
                 }
             }
@@ -274,6 +297,57 @@ public final class Bodies {
                 }
             }
         }
+    }
+
+    /**
+     * 清掉一个没人认的身体或座。身体先从床上起来——原版只在挨打、死亡、床没了时替人起床，直接删掉的话那张床一直算有人；
+     * 他身上记着的「谁打过我」也先并进名册（退服时在场的人没走收回那条路）。
+     */
+    private static void reclaim(Entity orphan) {
+        if (orphan instanceof Mob mob) {
+            if (mob.level() instanceof ServerLevel level) {
+                remember(level, mob);
+            }
+            if (mob.isSleeping()) {
+                mob.stopSleeping();
+            }
+        }
+        orphan.discard();
+    }
+
+    /** 照身体上「镇编号|名册序号|第几任」那条标签，把他记着的仇并进名册；标签不全、已经换了任的不记。 */
+    private static void remember(ServerLevel level, Mob mob) {
+        List<String> grudges = grudges(mob);
+        if (grudges.isEmpty()) {
+            return;
+        }
+        for (String tag : mob.entityTags()) {
+            if (!tag.startsWith(WHO)) {
+                continue;
+            }
+            String[] parts = tag.substring(WHO.length()).split("\\|");
+            if (parts.length < 3) {
+                return;
+            }
+            try {
+                int generation = Integer.parseInt(parts[parts.length - 1]);
+                int index = Integer.parseInt(parts[parts.length - 2]);
+                String town = String.join("|", List.of(parts).subList(0, parts.length - 2));
+                TownRolls rolls = TownRolls.get(level);
+                if (rolls.vacancy(town, index).generation() == generation) {
+                    Set<String> all = new java.util.TreeSet<>(rolls.marks(town, index, generation));
+                    all.addAll(grudges);
+                    rolls.keep(town, index, generation, List.copyOf(all));
+                }
+            } catch (NumberFormatException malformed) {
+                LOG.warn("镇民身体的标签读不出是谁：{}", tag);
+            }
+            return;
+        }
+    }
+
+    private static List<String> grudges(Mob mob) {
+        return mob.entityTags().stream().filter(tag -> tag.startsWith(GRUDGE)).sorted().toList();
     }
 
     // ---------- 谁该在场 ----------
@@ -305,10 +379,6 @@ public final class Bodies {
         }
         near.forEach((town, players) -> {
             WildSettlement settlement = towns.get(town);
-            // 整地、清树还没做完的镇先不放人。
-            if (WATCHED.get(settlement.kind()).graded() && !SettlementGroundwork.done(level, town)) {
-                return;
-            }
             Stage stage = STAGES.computeIfAbsent(town, ignored -> new Stage(town, level, WATCHED.get(settlement.kind())));
             refresh(stage, settlement, players);
         });
@@ -442,6 +512,10 @@ public final class Bodies {
             if (dx * dx + dz * dz > reach * reach) {
                 continue;
             }
+            // 量视线要读沿途的方块，没载入的区块会被当场同步载入（视距低的服务器每秒都中招）：有没载入的就算望不到。
+            if (!loadedBetween(stage.level, eye, head)) {
+                continue;
+            }
             var sight = new ClipContext(eye, head, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, player);
             if (stage.level.clip(sight).getType() == HitResult.Type.MISS) {
                 return true;
@@ -450,11 +524,39 @@ public final class Bodies {
         return false;
     }
 
+    /** 两点之间那条线经过的区块是不是都载入着：按两点框出的那一片区块看，宁可多看几个。 */
+    private static boolean loadedBetween(ServerLevel level, Vec3 from, Vec3 to) {
+        int minX = (int) Math.floor(Math.min(from.x, to.x)) >> 4;
+        int maxX = (int) Math.floor(Math.max(from.x, to.x)) >> 4;
+        int minZ = (int) Math.floor(Math.min(from.z, to.z)) >> 4;
+        int maxZ = (int) Math.floor(Math.max(from.z, to.z)) >> 4;
+        for (int x = minX; x <= maxX; x++) {
+            for (int z = minZ; z <= maxZ; z++) {
+                if (!level.hasChunk(x, z)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     // ---------- 落身体、收回 ----------
 
     static UUID bodyId(String town, int index, int generation) {
         String name = "meridian_townsfolk:folk/" + town + "/" + index + (generation > 0 ? "/" + generation : "");
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 这一格所在的区块和四周一圈（3×3）是不是都载入着。 */
+    private static boolean ringLoaded(ServerLevel level, BlockPos at) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                if (!level.hasChunk((at.getX() >> 4) + dx, (at.getZ() >> 4) + dz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static void embody(Stage stage, int index) {
@@ -468,9 +570,15 @@ public final class Bodies {
         if (cell.isEmpty()) {
             return;
         }
+        BlockPos feet = TownMaps.pos(cell.get());
+        // 整镇的清树要整片区块同时载入才动工，视距低的玩家永远等不到（视距 5 以下凑不齐 17×17）：不等整镇，按人看。
+        // 清树没做完时，他要站的那格连四周一圈区块都载入了就放。落脚格只在锚点上下一格里找、没载入的区块一律站不住，
+        // 没清掉的树只会挡路（走不通过一阵重试），不会让人站到树上。
+        if (stage.tuning.graded() && !SettlementGroundwork.done(stage.level, stage.town) && !ringLoaded(stage.level, feet)) {
+            return;
+        }
         int generation = stage.generations.getOrDefault(index, 0);
         UUID id = bodyId(stage.town, index, generation);
-        BlockPos feet = TownMaps.pos(cell.get());
         var form = Outfits.form(folk.role());
         var name = Outfits.name(folk.role());
         Optional<? extends Mob> arrived;
@@ -497,6 +605,8 @@ public final class Bodies {
         mob.addTag(TAG);
         mob.addTag(WHO + stage.town + "|" + index + "|" + generation);
         Outfits.dress(mob, folk);
+        // 上回走远前身上带着的「谁打过我」：换了实体也接着记。
+        TownRolls.get(stage.level).marks(stage.town, index, generation).forEach(mob::addTag);
         Social.assign(mob, Outfits.person(folk.role()));
         HumanoidReactions.assign(mob, Outfits.reaction(folk.role()), stage.town, feet);
         Body body = new Body(stage.town, folk, generation, id, mob);
@@ -527,6 +637,8 @@ public final class Bodies {
         forget(stage, body);
         HumanoidTravels.release(body.id);
         if (body.mob.isAlive()) {
+            // 收回的是实体，不是这个人：他记着谁打过他（社交仓写在实体标签上的），抄进名册，下回到场写回去。
+            TownRolls.get(stage.level).keep(body.town, body.folk.index(), body.generation, grudges(body.mob));
             Seats.rise(body.mob, body.cell);
             HumanoidVisitors.depart(stage.level, body.id);
         }
@@ -535,6 +647,18 @@ public final class Bodies {
     private static void forget(Stage stage, Body body) {
         stage.bodies.remove(body.folk.index(), body);
         BY_ID.remove(body.id, body);
+    }
+
+    /**
+     * 身体不是这里收走的（区块卸了、走不到站位自己撤走）：记录放掉，下回照名册再落。他记着的仇照样抄进名册，
+     * 睡着的先起来把床空出来、座收掉——卸掉的区块里存着的那一份回来时由 {@link #reclaim} 再清一遍。
+     */
+    private static void lose(Stage stage, Body body) {
+        forget(stage, body);
+        if (body.mob.getHealth() > 0) {
+            TownRolls.get(stage.level).keep(body.town, body.folk.index(), body.generation, grudges(body.mob));
+        }
+        Seats.rise(body.mob, null);
     }
 
     /** 这个镇民死了：位置空出来，过几天补人。返回他是不是在册的镇民。 */
@@ -568,13 +692,13 @@ public final class Bodies {
     private static void drive(Stage stage, Body body, int now) {
         Mob mob = body.mob;
         if (mob.isRemoved() || !mob.isAlive()) {
-            // 死了的由死亡回调记账；别处收走的（走远消失、区块卸了）只放掉记录，下回再落。
-            forget(stage, body);
+            // 死了的由死亡回调记账；别处收走的（走远消失、区块卸了）放掉记录，下回再落。
+            lose(stage, body);
             return;
         }
         if (HumanoidVisitors.withdrawing(mob)) {
             // 走不到站位、转成撤走的：由他走远消失。
-            forget(stage, body);
+            lose(stage, body);
             return;
         }
         if (HumanoidApproaches.phase(body.id).filter(HumanoidApproaches.Phase.ARRIVED::equals).isPresent()) {
@@ -643,7 +767,7 @@ public final class Bodies {
                     }
                 }
                 case BLOCKED, RELEASED -> body.retryAt = stage.level.getServer().getTickCount() + FolkRules.RETRY;
-                default -> forget(stage, body);
+                default -> lose(stage, body);
             }
         });
     }
@@ -663,6 +787,7 @@ public final class Bodies {
             case SLEEP -> Seats.sleep(stage.level, mob, TownMaps.pos(station.spot()));
             default -> Seats.face(mob, look);
         }
+        Outfits.pose(mob, station);
     }
 
     /** 站在别家门口的（看铺子、送货、串门、逛街逛到铺面前）脸朝那扇门；别的事为空。 */

@@ -1,5 +1,6 @@
 package dev.kizuna.meridian.townsfolk.rules;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -17,9 +18,14 @@ public class ShopWaresTest {
             "post_stable", "smithy", "tavern", "teastall");
     /** 物品编号的命名空间归哪个模组；原版不用写依赖。 */
     private static final Map<String, String> OWNER = Map.of("meridian_food", "meridian_food",
-            "meridian_medical", "meridian_medical", "bs3d_gear", "bs3d_gear", "bs3d", "backpack_storage_3d");
+            "meridian_medical", "meridian_medical", "bs3d_gear", "bs3d_gear", "bs3d", "backpack_storage_3d",
+            "meridian_wild_beasts", "meridian_wild_beasts");
     private static final Pattern STACK = Pattern.compile("\"id\"\\s*:\\s*\"([a-z0-9_]+):([a-z0-9_/]+)\"");
     private static final Pattern OWN_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_townsfolk:([a-z0-9_/]+)\"");
+    private static final Pattern BEAST_TAG = Pattern.compile("\"meridian_townsfolk:buys/beast/([a-z_]+)\"");
+    private static final Pattern TAGGED = Pattern.compile("\"([a-z0-9_]+):([a-z0-9_/]+)\"");
+    /** 杂货铺二十行、药铺六行、当铺四行；驴皮两家都收。 */
+    private static final int BEAST_ROWS = 30;
     private static final Pattern BAG_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_merchants:wares/bags/");
     private static final Pattern DAILY = Pattern.compile("\"daily\"\\s*:\\s*(\\d+)");
     private static final Pattern TILL = Pattern.compile("\"till\"\\s*:\\s*(\\d+)");
@@ -71,6 +77,26 @@ public class ShopWaresTest {
                 read("/data/meridian_townsfolk/tags/item/" + matcher.group(1) + ".json");
             }
         }
+    }
+
+    /** 野兽身上的东西和拿它们做的：每样一个标签，标签里点名的物品都来自写了硬依赖的仓。 */
+    @Test
+    public void everyBeastTagNamesOneItemOfADeclaredDependency() throws IOException {
+        String mod = read("/fabric.mod.json");
+        int rows = 0;
+        for (String shop : SHOPS) {
+            var matcher = BEAST_TAG.matcher(read("/data/meridian_townsfolk/merchant/" + shop + ".json"));
+            while (matcher.find()) {
+                String tag = read("/data/meridian_townsfolk/tags/item/buys/beast/" + matcher.group(1) + ".json");
+                var item = TAGGED.matcher(tag);
+                assertTrue(matcher.group(1) + " 里没有物品", item.find());
+                assertTrue(matcher.group(1) + " 点的 " + item.group() + " 没写硬依赖",
+                        mod.contains("\"" + OWNER.get(item.group(1)) + "\""));
+                assertTrue(matcher.group(1) + " 不止一样东西", !item.find());
+                rows++;
+            }
+        }
+        assertEquals("野兽东西的收购行数", BEAST_ROWS, rows);
     }
 
     @Test

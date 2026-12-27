@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_wild_beasts:horse_hide",
-      "required": false
-    }
+    "meridian_wild_beasts:horse_hide"
   ]
 }

@@ -6,6 +6,7 @@
   },
   "daily": 5,
   "till": 640,
+  "dear": 200,
   "skin": "meridian_townsfolk:town_pawnbroker",
   "calm": "hands_behind",
   "wares": [
@@ -74,6 +75,60 @@
     {
       "tag": "meridian_townsfolk:buys/trinkets",
       "price": 3
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/leader_wolf_fang",
+      "price": 300
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/golden_eagle_claw",
+      "price": 300
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/golden_eagle_plume",
+      "price": 320
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/long_fang_necklace",
+      "price": 360
     }
-  ]
+  ],
+  "pawn": {
+    "days": 7,
+    "interest": 20,
+    "takes": [
+      {
+        "tag": "meridian_merchants:wares/weapons/superior",
+        "price": 700
+      },
+      {
+        "tag": "meridian_merchants:wares/weapons/fine",
+        "price": 240
+      },
+      {
+        "tag": "meridian_merchants:wares/weapons/common",
+        "price": 70
+      },
+      {
+        "tag": "meridian_merchants:wares/weapons/plain",
+        "price": 18
+      },
+      {
+        "tag": "meridian_merchants:wares/books/readable",
+        "price": 50
+      },
+      {
+        "tag": "meridian_townsfolk:pawns/curios",
+        "price": 90
+      },
+      {
+        "tag": "meridian_townsfolk:buys/gems",
+        "price": 50
+      },
+      {
+        "tag": "meridian_townsfolk:buys/gold",
+        "price": 20
+      }
+    ]
+  }
 }

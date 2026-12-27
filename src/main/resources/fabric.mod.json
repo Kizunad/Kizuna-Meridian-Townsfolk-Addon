@@ -22,6 +22,7 @@
     "fabric-api": "*",
     "meridian_town": "*",
     "meridian_wild_houses": "*",
+    "meridian_wild_beasts": "*",
     "meridian_story": "*",
     "meridian_social": "*",
     "meridian_merchants": "*",

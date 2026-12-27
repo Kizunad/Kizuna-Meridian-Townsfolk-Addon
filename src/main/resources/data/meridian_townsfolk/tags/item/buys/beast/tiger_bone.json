@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_wild_beasts:tiger_bone",
-      "required": false
-    }
+    "meridian_wild_beasts:tiger_bone"
   ]
 }

@@ -15,27 +15,41 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.ServerboundCustomClickActionPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
 
 /**
  * 真镇实拍：新开一个世界，等镇子落成，玩家（创造模式，脚踩地）照镇民看得见的样子走一趟。
@@ -48,7 +62,9 @@ public final class TownFilm implements FabricClientGameTest {
     private static final List<String> ONLY = List.of(System.getProperty("meridian.townsfolk.take", "").split(","));
     private static final Path FRAMES = Path.of("../folk-frames");
     private static final Path RESULT = Path.of("../townsfolk-client-results.txt");
-    private static final int DISTANCE = 10;
+    private static final int DISTANCE = Integer.getInteger("meridian.townsfolk.distance", 10);
+    /** 视距不到这么多区块，整镇的清树凑不齐区块、永远做不完：不等它，只等一阵。 */
+    private static final int WHOLE_TOWN_DISTANCE = 8;
     private static final int RENDER_TIMEOUT = 1200;
     private static final int PLACE_TIMEOUT = 20 * 60 * 10;
     private static final double EYE = 1.62;
@@ -67,6 +83,16 @@ public final class TownFilm implements FabricClientGameTest {
     private static final List<String> SHOPS = List.of("smithy", "apothecary", "general", "bookshop", "tavern", "pawnshop",
             "teastall", "inn", "post_stable");
     private static final int SHOPS_FILMED = 3;
+    /** 商人仓的买卖是聊天栏里一排能点的字（看看货物、问问价钱、付钱买下……），不是弹窗；这是那排字点下去发的动作号。 */
+    private static final Identifier TRADE = Identifier.fromNamespaceAndPath("meridian_merchants", "trade");
+    private static final int BROWSE = 1;
+    private static final int NEXT = 2;
+    private static final int ASK = 3;
+    private static final int PAY = 4;
+    private static final int LEAVE = 7;
+    /** 点下一排字以后最多等这么多帧等掌柜回话（机器慢时服务器落后几千刻）。 */
+    private static final int REPLY_FRAMES = 400;
+    private static final int READ_FRAMES = 50;
     private static final int GATE_FRAMES = 240;
     private static final int HOMES_TRIED = 4;
 
@@ -77,6 +103,15 @@ public final class TownFilm implements FabricClientGameTest {
     private TestServerContext host;
     private double yaw;
     private double pitch;
+    /** 掌柜最近摆出来的那排字：是哪位掌柜的、每个动作号点下去带的东西。 */
+    private final AtomicReference<Offer> offer = new AtomicReference<>();
+    private final AtomicInteger offers = new AtomicInteger();
+    /** 不空时把收到的每句系统话记进结果文件（拍铺子时开）。 */
+    private final AtomicReference<String> hearing = new AtomicReference<>();
+    /** 聊天栏的话在画图线程上收，先攒着，写结果时由测试线程并进去。 */
+    private final java.util.Queue<String> said = new java.util.concurrent.ConcurrentLinkedQueue<>();
+
+    private record Offer(String keeper, Map<Integer, Tag> buttons) { }
 
     /** 一帧：脚的位置和看的点。 */
     private record Shot(double x, double y, double z, double atX, double atY, double atZ) { }
@@ -84,6 +119,7 @@ public final class TownFilm implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         this.context = context;
+        ClientReceiveMessageEvents.GAME.register((message, overlay) -> heard(message));
         try (var world = context.worldBuilder().setUseConsistentSettings(false)
                 .adjustSettings(settings -> settings.setSeed(Long.toString(SEED))).create()) {
             this.world = world;
@@ -156,8 +192,15 @@ public final class TownFilm implements FabricClientGameTest {
     }
 
     private void write() {
+        for (String line = said.poll(); line != null; line = said.poll()) {
+            report.append(line).append('\n');
+        }
         try {
             Files.writeString(RESULT, report.toString());
+            // 几趟录像连着跑时上面那份会被下一趟盖掉：帧目录里按这趟拍的段另留一份。
+            String takes = String.join("+", ONLY);
+            Files.writeString(Files.createDirectories(FRAMES).resolve("results-" + (takes.isEmpty() ? "all" : takes) + ".txt"),
+                    report.toString());
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
@@ -187,13 +230,16 @@ public final class TownFilm implements FabricClientGameTest {
         }
         WildSettlement placed = town.orElseThrow(() -> new AssertionError("镇没登记"));
         render();
-        for (int i = 0; i < PLACE_TIMEOUT && !host.computeOnServer(server -> SettlementGroundwork.done(server.overworld(), placed.id())); i += 20) {
+        int patience = DISTANCE >= WHOLE_TOWN_DISTANCE ? PLACE_TIMEOUT : 600;
+        for (int i = 0; i < patience && !host.computeOnServer(server -> SettlementGroundwork.done(server.overworld(), placed.id())); i += 20) {
             context.waitTicks(20);
         }
-        for (int i = 0; i < PLACE_TIMEOUT && !host.computeOnServer(server -> TownSites.swept(server.overworld())); i += 20) {
+        for (int i = 0; i < patience && !host.computeOnServer(server -> TownSites.swept(server.overworld())); i += 20) {
             context.waitTicks(20);
         }
         context.waitTicks(200);
+        report.append("视距 ").append(DISTANCE).append("，整镇清树").append(host.computeOnServer(server ->
+                SettlementGroundwork.done(server.overworld(), placed.id())) ? "做完了" : "没做完").append('\n');
         host.runCommand("gamemode creative @a");
         host.runCommand("time set " + DAY);
         report.append(String.format(Locale.ROOT, "镇 %s，中心 %s，等落成 %.0f 秒%n", placed.id(), placed.center().toShortString(),
@@ -413,6 +459,10 @@ public final class TownFilm implements FabricClientGameTest {
 
     /** 三家铺子：从门外走到柜台前，潜行右键掌柜，看他开口、摆货。 */
     private void shops(WildSettlement town) {
+        // 客人身上带钱：一锭银、十贯、一把散钱。
+        for (String purse : List.of("silver_sycee 1", "cash_string 10", "copper_cash 64")) {
+            host.runCommand("give @a meridian_currency:" + purse);
+        }
         int filmed = 0;
         for (String id : SHOPS) {
             Optional<WildHouse> found = town.house(id).filter(house -> house.anchor("counter").isPresent());
@@ -441,16 +491,22 @@ public final class TownFilm implements FabricClientGameTest {
             report.append(name).append("：柜台后没有掌柜，没拍\n");
             return false;
         }
-        Optional<List<BlockPos>> route = host.computeOnServer(server -> Bodies.route(server.overworld(), outside, counter));
-        if (route.isEmpty()) {
+        Vec3 face = host.computeOnServer(server -> server.overworld().getEntity(keeper.get()).getEyePosition());
+        // 客人站在看得见掌柜的那一侧（临街开柜的铺子是街上、柜台外头），不跟着掌柜的路钻进柜台后面，也不隔着墙对着他。
+        Optional<BlockPos> front = host.computeOnServer(server -> front(server.overworld(), outside, face));
+        BlockPos goal = front.orElse(counter);
+        Optional<List<BlockPos>> route = host.computeOnServer(server -> Bodies.route(server.overworld(), outside, goal));
+        if (route.isEmpty() && front.isEmpty()) {
             report.append(name).append("：从门外走不到柜台，没拍\n");
             return false;
         }
-        Vec3 face = host.computeOnServer(server -> server.overworld().getEntity(keeper.get()).getEyePosition());
+        report.append(name).append(front.isPresent() ? "：站在看得见掌柜的 " + front.get().toShortString() : "：没找到看得见掌柜的落脚处，照掌柜的路走")
+                .append('\n');
         List<double[]> corners = new ArrayList<>();
-        for (BlockPos cell : route.get()) {
-            // 停在离掌柜两格半外。
-            if (!corners.isEmpty() && Vec3.atBottomCenterOf(cell).distanceTo(new Vec3(face.x, cell.getY(), face.z)) < 2.5) {
+        for (BlockPos cell : route.orElse(List.of(outside, goal))) {
+            // 没找到落脚处的老办法：停在离掌柜两格半外。
+            if (front.isEmpty() && !corners.isEmpty()
+                    && Vec3.atBottomCenterOf(cell).distanceTo(new Vec3(face.x, cell.getY(), face.z)) < 2.5) {
                 break;
             }
             corners.add(new double[] {cell.getX() + 0.5, cell.getZ() + 0.5, cell.getY()});
@@ -458,14 +514,44 @@ public final class TownFilm implements FabricClientGameTest {
         if (corners.size() < 2) {
             corners.add(new double[] {corners.getFirst()[0] + 0.01, corners.getFirst()[1], corners.getFirst()[2]});
         }
-        List<Shot> shots = walk(corners, INDOORS, face);
+        // 聊天栏要进画面：买卖全在那里。
+        context.runOnClient(client -> {
+            if (client.gui.hud.isHidden()) {
+                client.gui.hud.toggle();
+            }
+        });
+        hearing.set(name);
+        try {
+            trade(name, keeper.get(), walk(corners, INDOORS, face));
+        } finally {
+            hearing.set(null);
+            context.getInput().releaseKey(options -> options.keyShift);
+            context.runOnClient(client -> {
+                client.gui.setScreen(null);
+                if (!client.gui.hud.isHidden()) {
+                    client.gui.hud.toggle();
+                }
+            });
+        }
+        return true;
+    }
+
+    /**
+     * 走到柜台前做一回买卖：掌柜开口（走近时他自己先招呼，没招呼就潜行右键他），看货、问价、付钱买下一件，
+     * 再翻两样，告辞。每一步都是替客人点聊天栏里那排字，和玩家用鼠标点发的是同一个包。
+     */
+    private void trade(String name, UUID keeper, List<Shot> shots) {
         int frames = film(name, shots);
         Shot last = shots.getLast();
-        // 潜行右键掌柜才开口做买卖。
+        // 走近时掌柜多半已经自己招呼过一回（每天头一次）；片子里还是当面潜行右键一次，让他开口、那排字出在画面里。
+        Offer greeted = offer.get();
+        report.append(name).append(greeted != null && greeted.keeper().equals(keeper.toString())
+                ? "：走近时掌柜已经先招呼过一回，再潜行右键\n" : "：潜行右键掌柜\n");
+        int asked = offers.get();
         context.getInput().holdKey(options -> options.keyShift);
         frames = film(name, hold(last, 10), frames);
         context.runOnClient(client -> {
-            var target = client.level.getEntity(keeper.get());
+            var target = client.level.getEntity(keeper);
             if (target != null) {
                 var result = client.gameMode.interact(client.player, target, new EntityHitResult(target), InteractionHand.MAIN_HAND);
                 if (result.consumesAction()) {
@@ -473,16 +559,129 @@ public final class TownFilm implements FabricClientGameTest {
                 }
             }
         });
-        frames = film(name, hold(last, 30), frames);
-        boolean opened = context.computeOnClient(client -> client.gui.screen() != null);
-        frames = film(name, hold(last, 90), frames);
+        frames = await(name, last, frames, asked);
         context.getInput().releaseKey(options -> options.keyShift);
-        context.runOnClient(client -> client.gui.setScreen(null));
-        film(name, hold(last, 20), frames);
-        if (!opened) {
-            faults.add(name + "：潜行右键掌柜没开出买卖的窗");
+        if (offers.get() == asked) {
+            faults.add(name + "：潜行右键掌柜，等了 " + REPLY_FRAMES + " 帧他没开口");
+            film(name, hold(last, 40), frames);
+            return;
         }
-        return true;
+        greeted = offer.get();
+        if (greeted == null || !greeted.keeper().equals(keeper.toString())) {
+            faults.add(name + "：掌柜没开口（聊天栏里没出「看看货物」那排字）");
+            film(name, hold(last, 40), frames);
+            return;
+        }
+        frames = film(name, hold(last, READ_FRAMES), frames);
+        int held = goods();
+        int[] steps = {BROWSE, ASK, PAY, NEXT, ASK, NEXT, LEAVE};
+        for (int step : steps) {
+            int before = offers.get();
+            if (!press(keeper, step)) {
+                faults.add(name + "：这一步点不了（动作 " + step + " 不在掌柜眼下摆出来的那排字里）");
+                break;
+            }
+            if (step == LEAVE) {
+                frames = film(name, hold(last, READ_FRAMES), frames);
+                break;
+            }
+            frames = await(name, last, frames, before);
+            if (offers.get() == before) {
+                faults.add(name + "：点了动作 " + step + "，等了 " + REPLY_FRAMES + " 帧掌柜没回话");
+                break;
+            }
+            frames = film(name, hold(last, READ_FRAMES), frames);
+            if (step == PAY) {
+                int now = goods();
+                report.append(name).append("：付钱前身上货 ").append(held).append(" 件，付钱后 ").append(now).append(" 件\n");
+                if (now <= held) {
+                    faults.add(name + "：付钱买下以后身上没多出货");
+                }
+            }
+        }
+        film(name, hold(last, 20), frames);
+    }
+
+    /** 接着拍到掌柜回了新的一排字为止，最多 REPLY_FRAMES 帧。 */
+    private int await(String name, Shot last, int frames, int before) {
+        for (int waited = 0; waited < REPLY_FRAMES && offers.get() == before; waited += 10) {
+            frames = film(name, hold(last, 10), frames);
+        }
+        return frames;
+    }
+
+    /** 替客人点掌柜眼下那排字里的一个；那排字不是这位掌柜的、或里头没有这个动作就不点。 */
+    private boolean press(UUID keeper, int action) {
+        return context.computeOnClient(client -> {
+            Offer shown = offer.get();
+            if (shown == null || !shown.keeper().equals(keeper.toString()) || !shown.buttons().containsKey(action)) {
+                return false;
+            }
+            client.getConnection().send(new ServerboundCustomClickActionPacket(TRADE, Optional.of(shown.buttons().get(action))));
+            return true;
+        });
+    }
+
+    /** 客人身上不算钱的东西一共几件。 */
+    private int goods() {
+        return host.computeOnServer(server -> {
+            var inventory = server.getPlayerList().getPlayers().getFirst().getInventory();
+            int count = 0;
+            for (int slot = 0; slot < inventory.getContainerSize(); slot++) {
+                var stack = inventory.getItem(slot);
+                if (!stack.isEmpty() && !stack.getItem().builtInRegistryHolder().key().identifier().getNamespace().equals("meridian_currency")) {
+                    count += stack.getCount();
+                }
+            }
+            return count;
+        });
+    }
+
+    /** 收到一句系统话：里头有商人仓那排能点的字就记下来；拍铺子时把话本身也记进结果。 */
+    private void heard(Component message) {
+        Map<Integer, Tag> buttons = new HashMap<>();
+        String[] keeper = {""};
+        for (Component part : message.toFlatList()) {
+            if (part.getStyle().getClickEvent() instanceof ClickEvent.Custom custom && TRADE.equals(custom.id())
+                    && custom.payload().orElse(null) instanceof CompoundTag tag) {
+                buttons.put(tag.getIntOr("option", 0), tag);
+                keeper[0] = tag.getStringOr("session", "");
+            }
+        }
+        if (!buttons.isEmpty()) {
+            offer.set(new Offer(keeper[0], Map.copyOf(buttons)));
+            offers.incrementAndGet();
+        }
+        String name = hearing.get();
+        if (name != null) {
+            said.add(name + " 聊天栏：" + message.getString());
+        }
+    }
+
+    /** 柜台外头看得见掌柜的一格：离他两格到三格半、站得住、眼睛到他脸上没有方块挡着；有几格就挑离门外最近的。 */
+    private static Optional<BlockPos> front(ServerLevel level, BlockPos outside, Vec3 face) {
+        return front(level, outside, face, 2.0, 3.5);
+    }
+
+    /** 离这张脸 nearest 到 farthest 格、站得住、看得见脸的一格；有几格就挑离 outside 最近的。 */
+    private static Optional<BlockPos> front(ServerLevel level, BlockPos outside, Vec3 face, double nearest, double farthest) {
+        BlockPos middle = BlockPos.containing(face.x, face.y - EYE + 0.5, face.z);
+        return BlockPos.betweenClosedStream(middle.offset(-4, -1, -4), middle.offset(4, 1, 4)).map(BlockPos::immutable)
+                .filter(cell -> {
+                    double flat = Math.hypot(cell.getX() + 0.5 - face.x, cell.getZ() + 0.5 - face.z);
+                    if (flat < nearest || flat > farthest) {
+                        return false;
+                    }
+                    if (!level.getBlockState(cell).getCollisionShape(level, cell).isEmpty()
+                            || !level.getBlockState(cell.above()).getCollisionShape(level, cell.above()).isEmpty()
+                            || level.getBlockState(cell.below()).getCollisionShape(level, cell.below()).isEmpty()) {
+                        return false;
+                    }
+                    Vec3 eye = new Vec3(cell.getX() + 0.5, cell.getY() + EYE, cell.getZ() + 0.5);
+                    return level.clip(new ClipContext(eye, face, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
+                            CollisionContext.empty())).getType() == HitResult.Type.MISS;
+                })
+                .min(Comparator.comparingDouble(cell -> cell.distSqr(outside)));
     }
 
     /** 街上找一位站定了的镇民，走到跟前右键搭话。 */
@@ -502,9 +701,16 @@ public final class TownFilm implements FabricClientGameTest {
         double[] spot = host.computeOnServer(server -> {
             Mob mob = (Mob) server.overworld().getEntity(picked.get());
             Vec3 front = mob.position().add(Vec3.directionFromRotation(0, mob.getYRot()).scale(2.4));
-            return new double[] {front.x, front.z, mob.getY(), mob.getX(), mob.getEyeY(), mob.getZ()};
+            // 他面前两格半可能是墙（守卫背靠门洞站）：找一格站得住、看得见他脸的，尽量在他正面。
+            Optional<BlockPos> clear = front(server.overworld(), BlockPos.containing(front), mob.getEyePosition(), 1.6, 3.2);
+            if (clear.isPresent()) {
+                return new double[] {clear.get().getX() + 0.5, clear.get().getZ() + 0.5, clear.get().getY(),
+                    mob.getX(), mob.getEyeY(), mob.getZ(), 1};
+            }
+            return new double[] {front.x, front.z, mob.getY(), mob.getX(), mob.getEyeY(), mob.getZ(), 0};
         });
         Shot shot = new Shot(spot[0], spot[2], spot[1], spot[3], spot[4], spot[5]);
+        report.append(spot[6] > 0 ? "talk：站在看得见他的一格\n" : "talk：他面前没找到看得见他的落脚处，照老办法站\n");
         int frames = film("talk", hold(shot, 30));
         context.runOnClient(client -> {
             var target = client.level.getEntity(picked.get());
@@ -592,6 +798,17 @@ public final class TownFilm implements FabricClientGameTest {
         });
         report.append(without).append('\n');
         host.runCommand("gamemode creative @a");
+        // 入夜那一刻（13000 刻）在场的人都要动身回床：人回齐以后跨过去量，看最长一刻。
+        host.runCommand("time set 12600");
+        context.waitTicks(300);
+        host.runOnServer(server -> Bodies.cost());
+        context.waitTicks(MEASURE);
+        String dusk = host.computeOnServer(server -> {
+            Bodies.Cost cost = Bodies.cost();
+            return String.format(Locale.ROOT, "跨过入夜（12900 到 13500 刻），身体 %d：本仓每刻平均 %.3f 毫秒、最长 %.3f 毫秒；服务端每刻平均 %.2f 毫秒",
+                    Bodies.present(town.id()).size(), cost.mean() / 1e6, cost.worst() / 1e6, server.getAverageTickTimeNanos() / 1e6);
+        });
+        report.append(dusk).append('\n');
         write();
     }
 

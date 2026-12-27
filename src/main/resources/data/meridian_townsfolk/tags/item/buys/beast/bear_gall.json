@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_wild_beasts:bear_gall",
-      "required": false
-    }
+    "meridian_wild_beasts:bear_gall"
   ]
 }

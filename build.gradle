@@ -99,6 +99,8 @@ loom {
             vmArg '-Dfabric.client.gametest.modid=meridian_townsfolk_clienttest'
             // 只拍名字里带这一段的：-PfolkTake=shop,talk
             vmArg "-Dmeridian.townsfolk.take=${providers.gradleProperty('folkTake').getOrElse('')}"
+            // 视距（区块）：缺省 10；验「视距低也有镇民」用 -PfolkDistance=4（这时不等整镇清树做完，等不到）。
+            vmArg "-Dmeridian.townsfolk.distance=${providers.gradleProperty('folkDistance').getOrElse('10')}"
             programArgs '--width', '960', '--height', '540'
         }
     }

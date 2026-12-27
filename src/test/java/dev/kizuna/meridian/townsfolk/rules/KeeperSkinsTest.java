@@ -64,7 +64,7 @@ public class KeeperSkinsTest {
                 assertTrue(lang + " 里这句和别处一样：" + matcher.group(1), said.add(matcher.group(2)));
             }
             assertEquals(lang + " 里掌柜的话条数", SHOPS.size() * 27, count);
-            assertEquals(lang + " 里折价、指路和不收的话条数", 8, extra);
+            assertEquals(lang + " 里折价、指路和不收的话条数", 11, extra);
         }
     }
 }

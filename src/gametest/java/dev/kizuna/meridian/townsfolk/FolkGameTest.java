@@ -17,6 +17,7 @@ import dev.kizuna.meridian.townsfolk.rules.Station.Stance;
 import dev.kizuna.meridian.townsfolk.world.Bodies;
 import dev.kizuna.meridian.townsfolk.world.Outfits;
 import dev.kizuna.meridian.townsfolk.world.TownRolls;
+import dev.kizuna.playeranimation.mobs.MobIdlePoses;
 import java.util.HashSet;
 import java.util.List;
 import java.util.OptionalInt;
@@ -32,11 +33,16 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.phys.AABB;
 
 /** 镇民在场上的样子：谁在哪、白天夜里、上限、收回、挨打、死了补人、搭话。每条用一块场地当一座小镇。 */
 public final class FolkGameTest {
@@ -46,6 +52,7 @@ public final class FolkGameTest {
     private static final int MIDNIGHT = 18000;
     /** 「这段时间里不该有人来」「到齐以后不该再换人」看多久。等人到齐不用它：全服排着落，几条测试一起跑时先后说不准。 */
     private static final int SETTLED = 60;
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("meridian_townsfolk_gametest");
     /** 玩家连着下重手最多几下：落点由伤势那边随机挑，落在手脚上的一下再重也不致命。 */
     private static final int BLOWS = 20;
 
@@ -102,6 +109,72 @@ public final class FolkGameTest {
                 .thenExecute(plot::close);
     }
 
+    /**
+     * 镇民走路时原版村民的大脑是开着的，会去认领床、工位、钟：认领了，这一带就被原版当成村庄（袭击、尸潮、刷猫、铁傀儡），
+     * 身体收回后那张票还一直占着。这里让一口人在床和做活的地方之间来回走几趟，身边摆着没人占的木桶、钟和另一张床，
+     * 每趟走完都看：场地里没有被占的兴趣点，他脑子里也没记下家、工位、集合处。
+     */
+    @GameTest(maxTicks = 2 * TIMEOUT)
+    public void walkingTownsfolkClaimNoBedJobSiteOrBell(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        BlockPos bed = plot.bed(6, 5);
+        plot.bed(1, 1);
+        test.setBlock(6, 1, 1, Blocks.BARREL);
+        test.setBlock(6, 1, 3, Blocks.BELL);
+        plot.house("home_small", 3, 1, "bed", 6, 5, "work", 1, 5);
+        plot.open(3, NOON, 4, 3);
+        int[] trips = new int[1];
+        var sequence = test.startSequence().thenWaitUntil(() -> plot.settled(Role.RESIDENT, 1));
+        for (int trip = 0; trip < 3; trip++) {
+            long day = 3 + trip;
+            sequence = sequence
+                    .thenExecute(() -> plot.pin(day, MIDNIGHT))
+                    .thenWaitUntil(() -> {
+                        Mob resident = plot.one(Role.RESIDENT);
+                        test.assertTrue(resident.isSleeping() && resident.getSleepingPos().isPresent()
+                                && resident.getSleepingPos().get().distManhattan(bed) <= 1, "入夜了还没睡到自己床上：" + plot.state());
+                    })
+                    .thenExecute(() -> {
+                        trips[0]++;
+                        test.assertTrue(claims(test, plot).isEmpty(), "走了 " + trips[0] + " 趟（去睡），原版大脑认领了：" + claims(test, plot));
+                        plot.pin(day + 1, NOON);
+                    })
+                    .thenWaitUntil(() -> {
+                        Mob resident = plot.one(Role.RESIDENT);
+                        var seen = Bodies.sighting(resident);
+                        test.assertTrue(!resident.isSleeping() && seen.isPresent() && seen.get().at().isPresent()
+                                && seen.get().at().get().stance() != Stance.SLEEP, "天亮了还没起来做事：" + plot.state());
+                    })
+                    .thenExecute(() -> {
+                        trips[0]++;
+                        test.assertTrue(claims(test, plot).isEmpty(), "走了 " + trips[0] + " 趟（起来做事），原版大脑认领了：" + claims(test, plot));
+                    });
+        }
+        sequence.thenExecute(plot::close);
+    }
+
+    /** 这块场地里被占着的兴趣点（床、工位、钟），加上在场的人脑子里记着的家、工位、集合处；都没有是空串。 */
+    private static String claims(GameTestHelper test, Plot plot) {
+        StringBuilder found = new StringBuilder();
+        var bounds = test.getBounds();
+        test.getLevel().getPoiManager().getInSquare(type -> true, plot.at(4, 4), 8, PoiManager.Occupancy.IS_OCCUPIED)
+                .filter(record -> bounds.contains(net.minecraft.world.phys.Vec3.atCenterOf(record.getPos())))
+                .forEach(record -> found.append("被占的 ").append(record.getPoiType().getRegisteredName()).append(' ')
+                        .append(record.getPos().toShortString()).append("；"));
+        for (Mob mob : plot.present()) {
+            for (var memory : List.of(MemoryModuleType.HOME, MemoryModuleType.JOB_SITE, MemoryModuleType.POTENTIAL_JOB_SITE,
+                    MemoryModuleType.MEETING_POINT)) {
+                if (mob.getBrain().hasMemoryValue(memory)) {
+                    found.append("他记着 ").append(memory).append('=').append(mob.getBrain().getMemory(memory).orElse(null)).append("；");
+                }
+            }
+        }
+        if (found.length() > 0) {
+            found.append("这里算不算村庄：").append(test.getLevel().isVillage(plot.at(4, 4)));
+        }
+        return found.toString();
+    }
+
     @GameTest(maxTicks = TIMEOUT)
     public void neverMoreBodiesThanTheCap(GameTestHelper test) {
         Plot plot = new Plot(test, Plot.CROWDED)
@@ -141,6 +214,204 @@ public final class FolkGameTest {
                     plot.come(4, 6);
                 })
                 .thenWaitUntil(() -> test.assertTrue(plot.present(Role.GUARD).size() == 2, "玩家回来，守卫没再到岗：" + plot.state()))
+                .thenExecute(plot::close);
+    }
+
+    /** 打过他的事记在他这个人身上，不是记在那具身体上：玩家走远、身体收回，再回来他还记得。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void aStruckPersonStillRemembersAfterGoingBackToTheRoll(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("archway", 4, 1, "guard", 2, 2, "guard", 6, 2);
+        plot.open(3, NOON, 4, 6);
+        Mob[] first = new Mob[1];
+        String[] mark = new String[1];
+        test.startSequence()
+                .thenWaitUntil(() -> first[0] = plot.settled(Role.GUARD, 2).getFirst())
+                .thenExecute(() -> {
+                    // 江湖往来记仇的写法：实体标签「谁、哪一刻」。
+                    mark[0] = "meridian_social.struck=" + plot.player().getUUID() + "@" + test.getLevel().getGameTime();
+                    first[0].addTag(mark[0]);
+                    plot.leave();
+                })
+                .thenWaitUntil(() -> test.assertTrue(plot.present().isEmpty(), "玩家走了，身体还留着"))
+                .thenExecute(() -> plot.come(4, 6))
+                .thenWaitUntil(() -> {
+                    test.assertTrue(plot.present(Role.GUARD).size() == 2, "玩家回来，守卫没再到岗：" + plot.state());
+                    // 取不到就算这一刻没过，不在空表上直接取（会把整台测试服带崩）。
+                    List<Mob> back = plot.present(Role.GUARD).stream().filter(mob -> mob.getUUID().equals(first[0].getUUID())).toList();
+                    test.assertTrue(back.size() == 1, "回来的两位里没有原来那个人");
+                    test.assertTrue(back.getFirst() != first[0], "该是新落的身体");
+                    test.assertTrue(back.getFirst().entityTags().contains(mark[0]),
+                            "走远再回来，他把挨过打的事忘了：" + back.getFirst().entityTags());
+                    long marked = plot.present(Role.GUARD).stream().filter(mob -> mob.entityTags().contains(mark[0])).count();
+                    test.assertTrue(marked == 1, "没挨过打的那位不该记这笔");
+                })
+                .thenExecute(plot::close);
+    }
+
+    /** 床（床头那格）记着有人，床上却没有睡着的人：卡住了。 */
+    private static boolean stuck(GameTestHelper test, BlockPos head) {
+        var state = test.getLevel().getBlockState(head);
+        return state.getBlock() instanceof BedBlock && state.getValue(BedBlock.OCCUPIED)
+                && test.getLevel().getEntitiesOfClass(LivingEntity.class, new AABB(head).inflate(1.5),
+                        sleeper -> sleeper.isSleeping() && sleeper.getSleepingPos().filter(head::equals).isPresent()).isEmpty();
+    }
+
+    /**
+     * 夜里在镇上存档退出再进来：睡着的镇民连同睡姿存在区块里，重进后没人认，被清掉。清之前要先让他起床，
+     * 不然那张床一直算有人，以后每晚床的主人都只能站在床边。这里睡下以后丢掉在场记录走一遍清理，
+     * 看床空出来、当晚重新落下的人照常睡上；再把床硬标成有人（旧档里已经卡住的床），下一晚也照常睡得上。
+     */
+    @GameTest(maxTicks = 2 * TIMEOUT)
+    public void aBedIsFreeAgainAfterItsSleeperIsClearedAway(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        BlockPos foot = plot.bed(6, 5);
+        BlockPos head = foot.south();
+        plot.house("home_small", 3, 1, "bed", 6, 5, "work", 1, 5);
+        plot.open(3, MIDNIGHT, 4, 3);
+        Mob[] first = new Mob[1];
+        String[] mark = new String[1];
+        test.startSequence()
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    test.assertTrue(resident.isSleeping() && resident.getSleepingPos().filter(head::equals).isPresent(),
+                            "入夜了还没睡到自己床上：" + plot.state());
+                    first[0] = resident;
+                })
+                .thenExecute(() -> {
+                    test.assertTrue(test.getLevel().getBlockState(head).getValue(BedBlock.OCCUPIED), "人睡下了，床却没记有人");
+                    // 退服前挨过打的：没人认的身体清掉时，这笔也要并进名册。
+                    mark[0] = "meridian_social.struck=" + plot.player().getUUID() + "@" + test.getLevel().getGameTime();
+                    first[0].addTag(mark[0]);
+                    Bodies.strand(plot.town());
+                })
+                .thenWaitUntil(() -> {
+                    test.assertTrue(first[0].isRemoved(), "没人认的身体没清掉");
+                    test.assertTrue(!stuck(test, head), "睡着的人清掉了，床还记着有人");
+                })
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    test.assertTrue(resident != first[0], "该是照名册重新落的身体");
+                    test.assertTrue(resident.isSleeping() && resident.getSleepingPos().filter(head::equals).isPresent(),
+                            "清掉以后当晚没再睡上这张床：" + plot.state());
+                    test.assertTrue(resident.entityTags().contains(mark[0]), "清掉重落以后，他把挨过打的事忘了：" + resident.entityTags());
+                })
+                .thenExecute(() -> plot.pin(4, NOON))
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    var seen = Bodies.sighting(resident).orElseThrow();
+                    test.assertTrue(!resident.isSleeping() && seen.at().isPresent(), "天亮了还没起来：" + plot.state());
+                })
+                .thenExecute(() -> {
+                    var level = test.getLevel();
+                    level.setBlock(head, level.getBlockState(head).setValue(BedBlock.OCCUPIED, true), 3);
+                    test.assertTrue(stuck(test, head), "没能把床摆成卡住的样子");
+                    plot.pin(4, MIDNIGHT);
+                })
+                .thenWaitUntil(() -> {
+                    Mob resident = plot.one(Role.RESIDENT);
+                    test.assertTrue(resident.isSleeping() && resident.getSleepingPos().filter(head::equals).isPresent(),
+                            "床被标成有人以后，第二晚睡不上了：" + plot.state());
+                })
+                .thenExecute(plot::close);
+    }
+
+    private static List<String> poses(Mob mob) {
+        return mob.entityTags().stream().filter(tag -> tag.startsWith(MobIdlePoses.CALM_PREFIX)).sorted().toList();
+    }
+
+    /**
+     * 白天在岗位上做活的人不干站着：按活计摆一种平和站姿（专用的活计剪辑到货前先这样）。
+     * 看祠人上香时拢着袖；夜里坐着守夜不归平和待机管，身上不留指定的姿态。
+     */
+    @GameTest(maxTicks = 2 * TIMEOUT)
+    public void aWorkingPersonTakesAPoseAndDropsItWhenTheWorkIsDone(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND);
+        test.setBlock(6, 1, 6, Blocks.OAK_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.SOUTH));
+        plot.house("ancestral", 4, 1, "altar", 2, 5, "seat", 6, 6);
+        plot.open(3, MIDNIGHT, 4, 3);
+        Mob[] who = new Mob[1];
+        long[] day = {4};
+        test.startSequence()
+                .thenWaitUntil(() -> {
+                    Mob elder = plot.one(Role.ELDER);
+                    test.assertTrue(elder.isPassenger(), "夜里没坐下守夜：" + plot.state());
+                    who[0] = elder;
+                })
+                .thenExecute(() -> {
+                    test.assertTrue(poses(who[0]).isEmpty(), "坐着守夜的人不该指定站姿：" + poses(who[0]));
+                    Folk folk = Bodies.sighting(who[0]).orElseThrow().folk();
+                    int tick = -1;
+                    for (; day[0] < 7 && tick < 0; day[0]++) {
+                        for (int step = 0; step * Daybook.SPELL < Daybook.NIGHT; step++) {
+                            int at = (NOON + step * Daybook.SPELL) % Daybook.NIGHT;
+                            if (Bodies.wish(plot.town(), folk, day[0], at).orElseThrow().chore().equals("incense")) {
+                                tick = at;
+                                break;
+                            }
+                        }
+                        if (tick >= 0) {
+                            break;
+                        }
+                    }
+                    test.assertTrue(tick >= 0, "连着三天白天没有一个时辰去上香");
+                    plot.pin(day[0], tick);
+                })
+                .thenWaitUntil(() -> {
+                    var seen = Bodies.sighting(who[0]);
+                    test.assertTrue(seen.isPresent() && seen.get().at().isPresent()
+                            && seen.get().at().get().chore().equals("incense"), "白天没到香案前：" + plot.state());
+                    test.assertTrue(poses(who[0]).equals(List.of(MobIdlePoses.CALM_PREFIX + "sleeves")),
+                            "上香的人该拢着袖，身上指定的是：" + poses(who[0]));
+                })
+                .thenExecute(() -> plot.pin(day[0], MIDNIGHT))
+                .thenWaitUntil(() -> {
+                    test.assertTrue(who[0].isPassenger(), "入夜没回凳子上：" + plot.state());
+                    test.assertTrue(poses(who[0]).isEmpty(), "不做活了，指定的站姿还留着：" + poses(who[0]));
+                })
+                .thenExecute(plot::close);
+    }
+
+    /**
+     * 身体不是镇民仓收走的（所在区块卸掉了）：他记着的仇一样抄进名册，下回落的身体还记得。
+     * 这里直接把身体删掉当作被别处收走。
+     */
+    @GameTest(maxTicks = TIMEOUT)
+    public void aStruckPersonStillRemembersWhenHisBodyIsTakenAwayElsewhere(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("archway", 4, 1, "guard", 2, 2, "guard", 6, 2);
+        plot.open(3, NOON, 4, 6);
+        Mob[] first = new Mob[1];
+        String[] mark = new String[1];
+        test.startSequence()
+                .thenWaitUntil(() -> first[0] = plot.settled(Role.GUARD, 2).getFirst())
+                .thenExecute(() -> {
+                    mark[0] = "meridian_social.struck=" + plot.player().getUUID() + "@" + test.getLevel().getGameTime();
+                    first[0].addTag(mark[0]);
+                    first[0].discard();
+                })
+                .thenWaitUntil(() -> {
+                    List<Mob> back = plot.present(Role.GUARD).stream()
+                            .filter(mob -> mob != first[0] && mob.getUUID().equals(first[0].getUUID())).toList();
+                    test.assertTrue(back.size() == 1, "被收走的那位没再落回来：" + plot.state());
+                    test.assertTrue(back.getFirst().entityTags().contains(mark[0]),
+                            "身体被别处收走再回来，他把挨过打的事忘了：" + back.getFirst().entityTags());
+                })
+                .thenExecute(plot::close);
+    }
+
+    /** 玩家下重手打得死镇民：镇上杀人有人记得、空位补人，都靠这个。 */
+    @GameTest(maxTicks = TIMEOUT)
+    public void aPlayersHeavyBlowKillsATownsperson(GameTestHelper test) {
+        Plot plot = new Plot(test, Plot.KIND).house("ancestral", 4, 1, "altar", 6, 6);
+        plot.open(10, NOON, 4, 4);
+        test.startSequence()
+                .thenWaitUntil(() -> plot.settled(Role.ELDER, 1))
+                .thenExecute(() -> {
+                    Mob elder = plot.one(Role.ELDER);
+                    float before = elder.getHealth();
+                    int blows = strikeDown(test, elder, plot);
+                    test.assertTrue(!elder.isAlive(), "玩家连下 " + BLOWS + " 下 1000 点的重手没打死看祠人：原有 " + before + "，还剩 " + elder.getHealth());
+                    LOGGER.info("玩家打死看祠人用了 {} 下", blows);
+                })
                 .thenExecute(plot::close);
     }
 
@@ -459,6 +730,31 @@ public final class FolkGameTest {
                     test.assertTrue(words.contains(kind.key() + "worn." + entry.group()), lang + " 缺 " + entry.group());
                 }
             }
+        }
+        test.succeed();
+    }
+
+    /** 杂货铺、药铺、当铺付不出贵货时各有一句指路的话；杂货铺和药铺眼下就收着这么贵的东西。 */
+    @GameTest
+    public void threeShopsSendDearGoodsElsewhereInTheirOwnWords(GameTestHelper test) throws java.io.IOException {
+        var shops = List.of("general", "apothecary", "pawnshop");
+        for (String lang : List.of("zh_cn", "en_us")) {
+            try (var in = TownsfolkMod.class.getResourceAsStream("/assets/meridian_townsfolk/lang/" + lang + ".json")) {
+                var words = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+                var lines = new java.util.HashSet<String>();
+                for (var shop : shops) {
+                    String key = "merchant.meridian_townsfolk." + shop + ".beyond";
+                    test.assertTrue(words.has(key) && lines.add(words.get(key).getAsString()), lang + " 缺这句或和别家重了：" + key);
+                }
+            }
+        }
+        for (var shop : shops) {
+            var kind = MerchantKinds.get(Identifier.fromNamespaceAndPath("meridian_townsfolk", shop)).orElseThrow();
+            int dear = kind.dear().orElseThrow();
+            test.assertTrue(dear <= kind.till(), shop + " 的贵货价钱比钱匣还高：" + dear);
+            test.assertTrue(shop.equals("pawnshop") || kind.buys().stream().anyMatch(want -> want.price() >= dear),
+                    shop + " 不收这么贵的东西，这句话说不出口");
         }
         test.succeed();
     }

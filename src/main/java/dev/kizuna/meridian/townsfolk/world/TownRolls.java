@@ -26,17 +26,44 @@ public final class TownRolls extends SavedData {
         ).apply(b, Entry::new));
     }
 
+    /** 一个人不在场时替他记着的实体标签（谁打过他）。换了任就不作数。 */
+    private record Kept(String town, int index, int generation, List<String> marks) {
+        static final Codec<Kept> CODEC = RecordCodecBuilder.create(b -> b.group(
+                Codec.STRING.fieldOf("town").forGetter(Kept::town),
+                Codec.INT.fieldOf("index").forGetter(Kept::index),
+                Codec.INT.fieldOf("generation").forGetter(Kept::generation),
+                Codec.STRING.listOf().fieldOf("marks").forGetter(Kept::marks)
+        ).apply(b, Kept::new));
+    }
+
+    private record Saved(List<Entry> slots, List<Kept> kept) {
+        static final Codec<Saved> CODEC = RecordCodecBuilder.create(b -> b.group(
+                Entry.CODEC.listOf().fieldOf("slots").forGetter(Saved::slots),
+                Kept.CODEC.listOf().optionalFieldOf("kept", List.of()).forGetter(Saved::kept)
+        ).apply(b, Saved::new));
+    }
+
     static final SavedDataType<TownRolls> TYPE = new SavedDataType<>(
-            Identifier.parse("meridian_townsfolk:rolls_v1"), () -> new TownRolls(List.of()),
-            Entry.CODEC.listOf().xmap(TownRolls::new, TownRolls::entries), null);
+            Identifier.parse("meridian_townsfolk:rolls_v1"), () -> new TownRolls(new Saved(List.of(), List.of())),
+            Saved.CODEC.xmap(TownRolls::new, TownRolls::saved), null);
 
     private final Map<String, Map<Integer, Vacancy>> towns = new HashMap<>();
+    private final Map<String, Map<Integer, Kept>> kept = new HashMap<>();
 
-    private TownRolls(List<Entry> saved) {
-        for (Entry entry : saved) {
+    private TownRolls(Saved saved) {
+        for (Entry entry : saved.slots()) {
             towns.computeIfAbsent(entry.town(), ignored -> new HashMap<>())
                     .put(entry.index(), new Vacancy(entry.generation(), entry.until()));
         }
+        for (Kept entry : saved.kept()) {
+            kept.computeIfAbsent(entry.town(), ignored -> new HashMap<>()).put(entry.index(), entry);
+        }
+    }
+
+    private Saved saved() {
+        List<Kept> marks = new ArrayList<>();
+        kept.values().forEach(slots -> marks.addAll(slots.values()));
+        return new Saved(entries(), marks);
     }
 
     private List<Entry> entries() {
@@ -56,9 +83,29 @@ public final class TownRolls extends SavedData {
         return slots == null ? Vacancy.NONE : slots.getOrDefault(index, Vacancy.NONE);
     }
 
-    /** 这个位置上的人死在 day 这天：空出来，过几天换新人。 */
+    /** 这个位置上的人死在 day 这天：空出来，过几天换新人。替他记着的也不留。 */
     public void slain(String town, int index, long day) {
         towns.computeIfAbsent(town, ignored -> new HashMap<>()).put(index, vacancy(town, index).slain(day));
+        Map<Integer, Kept> slots = kept.get(town);
+        if (slots != null) {
+            slots.remove(index);
+        }
         setDirty();
+    }
+
+    /** 这个人（第 generation 任）走远收回时身上带着的标签：替他记着。空的就是没什么要记。 */
+    public void keep(String town, int index, int generation, List<String> marks) {
+        Map<Integer, Kept> slots = kept.computeIfAbsent(town, ignored -> new HashMap<>());
+        Kept before = marks.isEmpty() ? slots.remove(index) : slots.put(index, new Kept(town, index, generation, List.copyOf(marks)));
+        if (before != null || !marks.isEmpty()) {
+            setDirty();
+        }
+    }
+
+    /** 替这个人（第 generation 任）记着的标签；换过任的、没记过的为空。 */
+    public List<String> marks(String town, int index, int generation) {
+        Map<Integer, Kept> slots = kept.get(town);
+        Kept entry = slots == null ? null : slots.get(index);
+        return entry == null || entry.generation() != generation ? List.of() : entry.marks();
     }
 }

@@ -3,6 +3,7 @@ package dev.kizuna.meridian.townsfolk.world;
 import dev.kizuna.meridian.townsfolk.rules.Spot;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -12,11 +13,13 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -38,6 +41,11 @@ final class Seats {
 
     static void clear() {
         SEATS.clear();
+    }
+
+    /** 不再认这个人的座（座还留在世界里）；他没坐着为空。见 {@link Bodies#strand}。 */
+    static Optional<Entity> strand(Mob mob) {
+        return Optional.ofNullable(SEATS.remove(mob.getUUID()));
     }
 
     static void face(Mob mob, Vec3 look) {
@@ -86,16 +94,29 @@ final class Seats {
         }
     }
 
-    /** 床头那一格：先看这一格自己，再看四周一圈。 */
+    /**
+     * 床头那一格：先看这一格自己，再看四周一圈。有没有人睡着看床上真有没有睡着的人，不看床自己记的「有人」——
+     * 睡着的人被直接清掉（旧档里退服时睡着的镇民）那个记号不会消，照它看这张床就永远睡不上了；这样看，卡住的床躺上去自己就好。
+     */
     private static BlockPos bed(ServerLevel level, BlockPos at) {
         for (BlockPos pos : BlockPos.withinManhattan(at, 1, 0, 1)) {
             BlockState state = level.getBlockState(pos);
-            if (state.is(BlockTags.BEDS) && !state.getValue(BedBlock.OCCUPIED)) {
-                return state.getValue(BedBlock.PART) == BedPart.HEAD ? pos.immutable()
-                        : pos.relative(state.getValue(BedBlock.FACING)).immutable();
+            if (!state.is(BlockTags.BEDS)) {
+                continue;
+            }
+            BlockPos head = state.getValue(BedBlock.PART) == BedPart.HEAD ? pos.immutable()
+                    : pos.relative(state.getValue(BedBlock.FACING)).immutable();
+            if (level.getBlockState(head).is(BlockTags.BEDS) && !taken(level, head)) {
+                return head;
             }
         }
         return null;
+    }
+
+    /** 这张床（床头那格）上是不是真躺着人：镇民、玩家、原版村民都算。 */
+    private static boolean taken(ServerLevel level, BlockPos head) {
+        return !level.getEntitiesOfClass(LivingEntity.class, new AABB(head).inflate(1.5),
+                sleeper -> sleeper.isSleeping() && sleeper.getSleepingPos().filter(head::equals).isPresent()).isEmpty();
     }
 
     /** 起身：从座上下来、从床上起来，站回 cell（为空就留在原地）。本来就站着的不动。 */

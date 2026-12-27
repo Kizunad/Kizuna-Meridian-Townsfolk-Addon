@@ -6,6 +6,7 @@
   },
   "daily": 11,
   "till": 256,
+  "dear": 90,
   "skin": "meridian_townsfolk:town_grocer",
   "calm": "belt",
   "wares": [
@@ -142,11 +143,35 @@
       "price": 3
     },
     {
+      "tag": "meridian_townsfolk:buys/beast/fang_necklace",
+      "price": 45
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/cormorant_feather",
+      "price": 4
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/horse_mane",
+      "price": 6
+    },
+    {
       "tag": "meridian_townsfolk:buys/beast/torn_wolf_pelt",
       "price": 8
     },
     {
+      "tag": "meridian_townsfolk:buys/beast/eagle_feather",
+      "price": 8
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/dhole_tail",
+      "price": 10
+    },
+    {
       "tag": "meridian_townsfolk:buys/beast/horse_hide",
+      "price": 12
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/wolf_fang",
       "price": 12
     },
     {
@@ -154,15 +179,35 @@
       "price": 14
     },
     {
+      "tag": "meridian_townsfolk:buys/beast/crane_feather",
+      "price": 15
+    },
+    {
       "tag": "meridian_townsfolk:buys/beast/viper_skin",
       "price": 16
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/eagle_talon",
+      "price": 18
     },
     {
       "tag": "meridian_townsfolk:buys/beast/dhole_pelt",
       "price": 20
     },
     {
+      "tag": "meridian_townsfolk:buys/beast/leopard_fang",
+      "price": 24
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/egret_plume",
+      "price": 25
+    },
+    {
       "tag": "meridian_townsfolk:buys/beast/wolf_pelt",
+      "price": 30
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/pheasant_tail",
       "price": 30
     },
     {

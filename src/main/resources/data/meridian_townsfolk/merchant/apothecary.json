@@ -6,6 +6,7 @@
   },
   "daily": 7,
   "till": 256,
+  "dear": 100,
   "skin": "meridian_townsfolk:town_apothecary",
   "calm": "hands_behind",
   "wares": [
@@ -44,6 +45,10 @@
     {
       "tag": "meridian_townsfolk:buys/beast/donkey_hoof",
       "price": 4
+    },
+    {
+      "tag": "meridian_townsfolk:buys/beast/donkey_hide",
+      "price": 14
     },
     {
       "tag": "meridian_townsfolk:buys/beast/viper_gall",

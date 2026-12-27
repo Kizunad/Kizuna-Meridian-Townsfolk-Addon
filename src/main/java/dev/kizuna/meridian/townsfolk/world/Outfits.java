@@ -3,10 +3,12 @@ package dev.kizuna.meridian.townsfolk.world;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidReactions;
 import dev.kizuna.meridian.humanoid.fabric.HumanoidVisitors;
 import dev.kizuna.meridian.humanoid.server.HumanoidTier;
+import dev.kizuna.playeranimation.mobs.MobIdlePoses;
 import dev.kizuna.meridian.story.fabric.StorySkins;
 import dev.kizuna.meridian.townsfolk.TownsfolkMod;
 import dev.kizuna.meridian.townsfolk.rules.Faces;
 import dev.kizuna.meridian.townsfolk.rules.Folk;
+import dev.kizuna.meridian.townsfolk.rules.Poses;
 import dev.kizuna.meridian.townsfolk.rules.Role;
 import dev.kizuna.meridian.townsfolk.rules.Spot;
 import dev.kizuna.meridian.townsfolk.rules.Station;
@@ -105,6 +107,17 @@ public final class Outfits {
             BuiltInRegistries.ITEM.getOptional(Identifier.parse(arm))
                     .ifPresent(item -> mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(item)));
         }
+    }
+
+    /**
+     * 站定以后摆什么：站着做活的按活计指定一种平和站姿（{@link Poses}），别的时候不指定，照各人自己平常的那一两种。
+     * 坐着、睡着的不归平和待机管，指定了也不播。
+     */
+    static void pose(Mob mob, Station station) {
+        List<String> before = mob.entityTags().stream().filter(tag -> tag.startsWith(MobIdlePoses.CALM_PREFIX)).toList();
+        Optional<String> now = Poses.working(station).map(pose -> MobIdlePoses.CALM_PREFIX + pose);
+        before.stream().filter(tag -> !now.filter(tag::equals).isPresent()).forEach(mob::removeTag);
+        now.ifPresent(mob::addTag);
     }
 
     /** 走多快：常人步行上下一成，各人不同；挑担的慢一些。 */

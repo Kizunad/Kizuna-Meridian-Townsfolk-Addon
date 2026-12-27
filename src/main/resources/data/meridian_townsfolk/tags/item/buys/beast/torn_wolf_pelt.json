@@ -1,8 +1,5 @@
 {
   "values": [
-    {
-      "id": "meridian_wild_beasts:torn_wolf_pelt",
-      "required": false
-    }
+    "meridian_wild_beasts:torn_wolf_pelt"
   ]
 }
