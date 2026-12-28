@@ -131,6 +131,16 @@
       "tag": "meridian_merchants:wares/bags/common",
       "price": 90,
       "pick": 1
+    },
+    {
+      "tag": "meridian_merchants:wares/worktools/workbench",
+      "price": 60,
+      "count": 1
+    },
+    {
+      "tag": "meridian_merchants:wares/worktools/furnace",
+      "price": 90,
+      "count": 1
     }
   ],
   "buys": [

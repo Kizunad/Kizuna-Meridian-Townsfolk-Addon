@@ -31,7 +31,8 @@
     "meridian_humanoid_host": "*",
     "kizuna_players_animation_mobs": "*",
     "bs3d_gear": "*",
-    "backpack_storage_3d": "*"
+    "backpack_storage_3d": "*",
+    "bs3d_worktools": "*"
   },
   "entrypoints": {
     "main": [

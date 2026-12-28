@@ -84,6 +84,16 @@
       },
       "price": 400,
       "count": 1
+    },
+    {
+      "tag": "meridian_merchants:wares/worktools/anvil",
+      "price": 150,
+      "count": 1
+    },
+    {
+      "tag": "meridian_merchants:wares/worktools/grindstone",
+      "price": 80,
+      "count": 1
     }
   ],
   "shares": [

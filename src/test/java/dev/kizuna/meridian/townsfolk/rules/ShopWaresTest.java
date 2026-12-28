@@ -27,6 +27,7 @@ public class ShopWaresTest {
     /** 杂货铺二十行、药铺六行、当铺四行；驴皮两家都收。 */
     private static final int BEAST_ROWS = 30;
     private static final Pattern BAG_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_merchants:wares/bags/");
+    private static final Pattern TOOL_TAG = Pattern.compile("\"tag\"\\s*:\\s*\"meridian_merchants:wares/worktools/");
     private static final Pattern DAILY = Pattern.compile("\"daily\"\\s*:\\s*(\\d+)");
     private static final Pattern TILL = Pattern.compile("\"till\"\\s*:\\s*(\\d+)");
     /** 掌柜背囊的格数（生物背囊两排九格）和一叠铜钱的枚数。 */
@@ -65,6 +66,10 @@ public class ShopWaresTest {
             if (BAG_TAG.matcher(text).find()) {
                 assertTrue(shop + " 卖背包，fabric.mod.json 里没写背包仓的硬依赖",
                         mod.contains("\"backpack_storage_3d\""));
+            }
+            if (TOOL_TAG.matcher(text).find()) {
+                assertTrue(shop + " 卖随身器具，fabric.mod.json 里没写器具仓的硬依赖",
+                        mod.contains("\"bs3d_worktools\""));
             }
         }
     }
