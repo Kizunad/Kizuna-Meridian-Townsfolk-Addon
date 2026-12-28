@@ -41,11 +41,14 @@ public final class TownRolls extends SavedData {
                 Entry.CODEC.listOf().fieldOf("slots").forGetter(Saved::slots),
                 Kept.CODEC.listOf().optionalFieldOf("kept", List.of()).forGetter(Saved::kept)
         ).apply(b, Saved::new));
+
+        /** 头一版只存空位，整份就是一个列表，没有替人记着的。读得进来，存回去是新的写法。 */
+        static final Codec<Saved> ANY = Codec.withAlternative(CODEC, Entry.CODEC.listOf(), slots -> new Saved(slots, List.of()));
     }
 
     static final SavedDataType<TownRolls> TYPE = new SavedDataType<>(
             Identifier.parse("meridian_townsfolk:rolls_v1"), () -> new TownRolls(new Saved(List.of(), List.of())),
-            Saved.CODEC.xmap(TownRolls::new, TownRolls::saved), null);
+            Saved.ANY.xmap(TownRolls::new, TownRolls::saved), null);
 
     private final Map<String, Map<Integer, Vacancy>> towns = new HashMap<>();
     private final Map<String, Map<Integer, Kept>> kept = new HashMap<>();

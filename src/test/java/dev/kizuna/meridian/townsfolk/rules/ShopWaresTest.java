@@ -116,4 +116,19 @@ public class ShopWaresTest {
                     used <= BAG_SLOTS - 2);
         }
     }
+
+    /** 掌柜死在玩家手上，接任的那位头一回见他要说一句；九家各说各的，中英都有。 */
+    @Test
+    public void everySuccessorSpeaksOfHisPredecessorInHisOwnWords() throws IOException {
+        for (String lang : List.of("zh_cn", "en_us")) {
+            String words = read("/assets/meridian_townsfolk/lang/" + lang + ".json");
+            var said = new java.util.HashSet<String>();
+            for (String shop : SHOPS) {
+                String key = "merchant.meridian_townsfolk." + shop + ".successor.predecessor";
+                var line = Pattern.compile("\"" + Pattern.quote(key) + "\"\\s*:\\s*\"(.+)\"").matcher(words);
+                assertTrue(lang + " 缺 " + key, line.find());
+                assertTrue(lang + " 里 " + shop + " 和别家说的一样", said.add(line.group(1)));
+            }
+        }
+    }
 }
